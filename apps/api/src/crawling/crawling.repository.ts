@@ -99,6 +99,40 @@ export class CrawlingRepository {
 			.exec();
 	}
 
+	/**
+	 * 홈 실시간 사건: since 뒤에 모은 기사 (새것부터). 제목 · 링크 · 언론사 · 분야 · 시각과, 사건 묶기 임베딩에 쓸 본문 앞부분만
+	 * (본문 전체 · 사진은 무거워 빼고, 본문은 내보내지도 않는다)
+	 */
+	async findRecentForFeed(limit: number, since?: Date) {
+		return this.crawledNews
+			.aggregate<{
+				title: string;
+				link: string;
+				source?: string;
+				category?: string[];
+				publishedAt?: string;
+				createdAt: Date;
+				lead?: string;
+			}>([
+				{ $match: since ? { createdAt: { $gte: since } } : {} },
+				{ $sort: { createdAt: -1 } },
+				{ $limit: limit },
+				{
+					$project: {
+						_id: 0,
+						title: 1,
+						link: 1,
+						source: 1,
+						category: 1,
+						publishedAt: 1,
+						createdAt: 1,
+						lead: { $substrCP: [{ $ifNull: ['$content', ''] }, 0, 300] },
+					},
+				},
+			])
+			.exec();
+	}
+
 	// 가장 최근 크롤링 데이터 조회
 	async getLatestCrawledNews(): Promise<CrawledNews | null> {
 		return await this.crawledNews.findOne().sort({ createdAt: -1 });

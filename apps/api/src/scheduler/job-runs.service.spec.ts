@@ -134,12 +134,12 @@ describe('수집 뒤 속보 판정', () => {
 		await flush();
 		expect(JSON.stringify(prisma.jobRun.update.mock.calls.at(-1))).toContain('success');
 	});
-	it("홈 '지금 뉴픽은': 수집을 시작 · 끝낼 때 과정을 남기고, 모은 기사로 건수 · 키워드 · 묶음을 채운다 (실패하면 실패로)", async () => {
+	it('홈 실시간 뉴스: 수집을 시작 · 끝낼 때 과정을 남기고, 모은 기사로 분야별 건수를 채운다 (실패하면 실패로)', async () => {
 		const { scheduler, breaking } = setup(0);
 		const pipeline = {
 			begin: jest.fn(),
 			step: jest.fn(),
-			describe: jest.fn().mockResolvedValue(undefined),
+			describe: jest.fn(),
 			finish: jest.fn(),
 		};
 		const self = scheduler as unknown as { crawlingService: unknown; pipeline: unknown };

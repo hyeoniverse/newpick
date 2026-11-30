@@ -56,7 +56,7 @@ import { THROTTLE } from 'src/common/throttle';
 		MyPageModule, // 마이페이지 모듈
 		FollowsModule, // 후속 지켜보기
 		BreakingModule, // 속보 뉴스레터 (후보 판정 · 관리자 확인)
-		PipelineModule, // 홈 '지금 뉴픽은' (수집 · 뉴스레터 만들기 과정)
+		PipelineModule, // 홈 실시간 뉴스 (수집 → 분류 → 사건)
 		AdminModule, // 관리자 페이지 모듈
 		MailModule, // 메일 모듈
 		CategoryModule, // 카테고리 모듈

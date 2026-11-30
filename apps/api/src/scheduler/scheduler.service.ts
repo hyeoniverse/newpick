@@ -51,7 +51,7 @@ export class SchedulerService implements OnApplicationBootstrap {
 		private readonly prisma: MysqlPrismaService,
 		private readonly breaking: BreakingService,
 		private readonly breakingSend: BreakingSendService,
-		/** 홈 '지금 뉴픽은': 수집 과정 · 다음 예약 시각 */
+		/** 홈 실시간 뉴스: 수집 과정 · 다음 수집 시각 */
 		@Optional() private readonly pipeline?: PipelineLiveService,
 	) {}
 
@@ -72,10 +72,7 @@ export class SchedulerService implements OnApplicationBootstrap {
 		add(MAIL_JOB_NAME, mailCron(hour, day, minute), () => this.mailJob.sendEmailSummary());
 		add(BREAKING_JOB_NAME, EVERY_MINUTE, () => this.breakingSend.tick());
 		this.logger.log(`예약 시간: ${JSON.stringify(schedule)} (${KST})`);
-		this.pipeline?.setNextTimes(() => ({
-			crawl: this.nextRun(CRAWL_JOB_NAME),
-			summary: this.nextRun(SUMMARY_JOB_NAME),
-		}));
+		this.pipeline?.setNextTimes(() => ({ crawl: this.nextRun(CRAWL_JOB_NAME) }));
 		// 부팅을 막지 않게 뒤에서 (배포 상태 확인이 기다린다)
 		if (this.autoRun)
 			void this.catchUp(schedule).catch((error) =>
@@ -152,16 +149,10 @@ export class SchedulerService implements OnApplicationBootstrap {
 		this.pipeline?.begin('crawl');
 		try {
 			const created = await this.crawlingService.crawling();
-			// 홈 '지금 뉴픽은': 분야별 건수 · 키워드 · 같은 사건 묶음 (AI 생성 호출 없음, 실패해도 수집은 성공)
-			if (this.pipeline) {
-				const pipeline = this.pipeline;
-				pipeline.step('crawl', 'cluster', { state: 'running' });
-				await pipeline
-					.describe('crawl', created ?? [])
-					.catch((error) => this.logger.warn(`과정 보기 실패: ${errorMessage(error)}`));
-				pipeline.step('crawl', 'cluster', { state: 'done' });
-				pipeline.step('crawl', 'breaking', { state: 'running' });
-			}
+			// 홈 실시간 뉴스: 분야별 건수 (같은 사건 묶기는 사건 목록을 만들 때)
+			this.pipeline?.describe('crawl', created ?? []);
+			this.pipeline?.step('crawl', 'cluster', { state: 'done' });
+			this.pipeline?.step('crawl', 'breaking', { state: 'running' });
 			// 새로 모은 기사로 속보를 판정한다 (찾으면 취소할 시간 뒤 저절로 나간다). 실패해도 수집은 성공
 			const breaking = await this.breaking.detect(created).catch((error) => {
 				this.logger.warn(`속보 판정 실패: ${errorMessage(error)}`);

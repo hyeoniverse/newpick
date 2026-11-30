@@ -39,7 +39,7 @@ const EXPECTED: Record<string, Policy> = {
 	'GET breaking/off': 'public',
 	'POST breaking/off': 'public',
 	'GET breaking/:id': 'public',
-	// 홈 '지금 뉴픽은': 수집 · 뉴스레터 만들기 과정 (건수 · 키워드 · 묶음만)
+	// 홈 실시간 뉴스: 최근 사건(제목 · 언론사 · 링크)과 수집 과정
 	'GET pipeline/live': 'public',
 
 	// 방문 기록 받기 (#131): 로그인 없이

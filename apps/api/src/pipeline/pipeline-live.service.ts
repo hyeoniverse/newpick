@@ -1,38 +1,45 @@
-import { Injectable, Logger } from '@nestjs/common';
-import type {
-	PipelineCategory,
-	PipelineKind,
-	PipelineLive,
-	PipelineRun,
-	PipelineState,
-	PipelineStep,
-} from '@newpick/shared';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import type { PipelineKind, PipelineLive, PipelineRun, PipelineState, PipelineStep } from '@newpick/shared';
 import { MysqlPrismaService } from 'src/prisma/mysql.service';
 import { AiService } from 'src/ai/ai.service';
-import { clusterArticles, embeddingText, prepare } from 'src/ai-summary/article-prep';
 import { errorMessage } from 'src/common/error-message';
-import { PIPELINE_LIMITS, PIPELINE_STEPS, clusterLabel, keywordsOf } from './pipeline';
+import { CrawlingRepository } from 'src/crawling/crawling.repository';
+import { kstDayRange } from 'src/common/kst';
+import { FeedSource, PIPELINE_LIMITS, PIPELINE_STEPS, eventsOf, kstPublished } from './pipeline';
+import type { PipelineEvent } from '@newpick/shared';
 
-/** 수집한 기사 가운데 과정 보기에 쓰는 것 (제목은 키워드 · 묶음 이름을 뽑는 데만 쓰고 내보내지 않는다) */
-export type PipelineArticle = { title: string; content?: string; category?: string[] };
+/** 수집한 기사 가운데 분야별 건수에 쓰는 것 */
+export type PipelineArticle = { category?: string[] };
 
-const KINDS: PipelineKind[] = ['crawl', 'summary'];
+const KINDS: PipelineKind[] = ['crawl'];
 
 /**
- * 홈 '지금 뉴픽은': 매시 수집 · 매일 아침 뉴스레터 만들기의 진행을 메모리에 들고 있다가(브라우저가 몇 초마다 묻는다),
- * 끝나면 DB에 남긴다(서버를 다시 켜도 마지막 결과가 보이게). 기록이 실패해도 수집 · 요약에는 영향이 없다.
- * 다음 예약 시각은 SchedulerService가 알려 준다 (서로 모듈을 물지 않게)
+ * 홈 실시간 뉴스: 최근 하루 모은 기사를 사건별로 묶은 것(제목 · 언론사 · 분야 · 시각)과 수집 과정.
+ * 사건 목록은 뒤에서 만들어 두고 물으면 바로 준다: 수집 중에는 분야를 읽을 때마다, 끝나면 바로, 그 밖에는 1분이 지나면 다시.
+ * 묶기는 제목 비교 + 임베딩(무료 오픈 모델, 기사마다 한 번만 계산해 기억). 과정은 끝나면 DB에 남긴다(서버를 다시 켜도 보이게).
+ * 기록이 실패해도 수집에는 영향이 없다. 다음 예약 시각은 SchedulerService가 알려 준다 (서로 모듈을 물지 않게)
  */
 @Injectable()
 export class PipelineLiveService {
 	private readonly logger = new Logger(PipelineLiveService.name);
 	private readonly runs = new Map<PipelineKind, PipelineRun>();
 	private loaded = false;
-	private nextTimes: () => PipelineLive['next'] = () => ({ crawl: null, summary: null });
+	private nextTimes: () => PipelineLive['next'] = () => ({ crawl: null });
+	/** 이번 수집에서 들어온 기사 (저장 전, 새것이 뒤) */
+	private incoming: FeedSource[] = [];
+	/** 만들어 둔 사건 목록과 만든 때 */
+	private events: { at: number; list: PipelineEvent[]; today: number } | null = null;
+	/** 지금 만드는 중이면 그 작업 (한 번에 하나만) */
+	private building: Promise<void> | null = null;
+	/** 만드는 동안 다시 만들 일이 생겼다 (분야를 하나 더 읽음 등) */
+	private dirty = false;
+	/** 기사 링크 → 임베딩 (기사마다 한 번만 계산) */
+	private readonly vectors = new Map<string, number[]>();
 
 	constructor(
 		private readonly prisma: MysqlPrismaService,
 		private readonly ai: AiService,
+		@Optional() private readonly crawled?: CrawlingRepository,
 	) {}
 
 	/** 다음 예약 시각을 알려 줄 곳 (SchedulerService) */
@@ -41,6 +48,7 @@ export class PipelineLiveService {
 	}
 
 	begin(kind: PipelineKind) {
+		if (kind === 'crawl') this.incoming = [];
 		this.runs.set(kind, {
 			kind,
 			status: 'running',
@@ -48,8 +56,6 @@ export class PipelineLiveService {
 			finishedAt: null,
 			steps: PIPELINE_STEPS[kind].map((step) => ({ ...step, state: 'waiting' })),
 			categories: [],
-			keywords: [],
-			clusters: [],
 		});
 	}
 
@@ -59,20 +65,33 @@ export class PipelineLiveService {
 		if (step) Object.assign(step, patch);
 	}
 
-	/** 분야 하나 바꾸기: 없으면 더한다 */
-	category(kind: PipelineKind, name: string, patch: Partial<Omit<PipelineCategory, 'name'>>) {
-		const run = this.active(kind);
-		if (!run) return;
-		const found = run.categories.find((c) => c.name === name);
-		if (found) Object.assign(found, patch);
-		else run.categories.push({ name, count: 0, ...patch });
+	/** 수집 중 분야 하나를 읽어 들어온 기사 (제목 · 링크 · 언론사 · 보도 시각, 묶기에 본문 앞부분). 바로 사건 목록을 다시 만든다 */
+	arrive(
+		items: {
+			title: string;
+			link: string;
+			source?: string | null;
+			publishedAt?: string | null;
+			content?: string | null;
+		}[],
+		category: string,
+	) {
+		if (!this.active('crawl')) return;
+		const now = new Date();
+		for (const item of items)
+			this.incoming.push({
+				title: item.title,
+				link: item.link,
+				source: item.source,
+				category,
+				at: kstPublished(item.publishedAt) ?? now,
+				text: `${item.title}\n${(item.content ?? '').slice(0, 300)}`,
+			});
+		void this.rebuild();
 	}
 
-	/**
-	 * 수집한 기사로 분야별 건수 · 키워드 · 같은 사건 묶음을 채운다 (AI 생성 호출 없음).
-	 * 묶기는 뉴스레터 쓸 때와 같은 방식: 제목이 비슷하거나 임베딩(무료 오픈 모델)이 비슷하면. 임베딩을 못 하면 제목만
-	 */
-	async describe(kind: PipelineKind, articles: PipelineArticle[]) {
+	/** 수집한 기사로 분야별 건수를 채운다 (같은 사건 묶기는 사건 목록을 만들 때 한다) */
+	describe(kind: PipelineKind, articles: PipelineArticle[]) {
 		const run = this.active(kind);
 		if (!run) return;
 		const counts = new Map<string, number>();
@@ -81,22 +100,6 @@ export class PipelineLiveService {
 			if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
 		}
 		run.categories = [...counts].sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
-		run.keywords = keywordsOf(articles.map((a) => a.title));
-
-		const prepared = prepare(articles.map((a) => ({ title: a.title, content: a.content ?? '' })));
-		let vectors: number[][] | undefined;
-		if (prepared.length > 1) {
-			try {
-				vectors = await this.ai.embed(prepared.map(embeddingText));
-			} catch (error) {
-				this.logger.warn(`과정 보기 묶기: 임베딩 실패, 제목으로만 (${errorMessage(error)})`);
-			}
-		}
-		run.clusters = clusterArticles(prepared, vectors)
-			.filter((cluster) => cluster.articles.length >= 2)
-			.slice(0, PIPELINE_LIMITS.clusters)
-			.map((cluster) => ({ label: clusterLabel(cluster.articles.map((a) => a.title)), size: cluster.articles.length }));
-		this.step(kind, 'cluster', { count: run.clusters.length });
 	}
 
 	/** 끝: 아직 기다리는 단계는 건너뜀으로, 도는 단계는 결과에 따라 */
@@ -105,10 +108,14 @@ export class PipelineLiveService {
 		if (!run) return;
 		run.status = status;
 		run.finishedAt = new Date().toISOString();
+		if (kind === 'crawl') {
+			// 저장된 기사를 다시 읽어 들어온 기사를 대신한다
+			this.incoming = [];
+			void this.rebuild();
+		}
 		const close = (state: PipelineState): PipelineState =>
 			state === 'running' ? (status === 'done' ? 'done' : 'failed') : state === 'waiting' ? 'skipped' : state;
 		for (const step of run.steps) step.state = close(step.state);
-		for (const category of run.categories) if (category.state) category.state = close(category.state);
 		try {
 			await this.prisma.pipelineSnapshot.upsert({
 				where: { kind },
@@ -120,14 +127,106 @@ export class PipelineLiveService {
 		}
 	}
 
-	/** 홈: 마지막(또는 지금 도는) 수집 · 뉴스레터 만들기와 다음 예약 시각 */
+	/** 홈: 사건 목록, 마지막(또는 지금 도는) 수집과 다음 수집 시각 */
 	async live(): Promise<PipelineLive> {
 		if (!this.loaded) await this.load();
 		return {
+			...(await this.currentEvents()),
+			arrivals: this.active('crawl')
+				? [...this.incoming]
+						.reverse()
+						.slice(0, PIPELINE_LIMITS.arrivals)
+						.map((item) => ({
+							title: item.title,
+							link: item.link,
+							source: item.source ?? '',
+							category: item.category ?? '',
+							at: item.at.toISOString(),
+						}))
+				: [],
 			crawl: this.runs.get('crawl') ?? null,
-			summary: this.runs.get('summary') ?? null,
 			next: this.nextTimes(),
 		};
+	}
+
+	/** 만들어 둔 사건 목록. 처음이면 만들 때까지 기다리고, 오래됐으면 뒤에서 다시 만든다 */
+	private async currentEvents() {
+		if (!this.events) await this.rebuild();
+		else if (Date.now() - this.events.at > PIPELINE_LIMITS.feedCacheMs) void this.rebuild();
+		return { events: this.events?.list ?? [], today: (this.events?.today ?? 0) + this.incoming.length };
+	}
+
+	/** 사건 목록 다시 만들기: 한 번에 하나만, 만드는 동안 또 부르면 끝난 뒤 한 번 더 */
+	private rebuild(): Promise<void> {
+		if (this.building) {
+			this.dirty = true;
+			return this.building;
+		}
+		this.building = (async () => {
+			do {
+				this.dirty = false;
+				try {
+					await this.build();
+				} catch (error) {
+					this.logger.warn(`실시간 사건 만들기 실패: ${errorMessage(error)}`);
+				}
+			} while (this.dirty);
+		})().finally(() => {
+			this.building = null;
+		});
+		return this.building;
+	}
+
+	private async build() {
+		const [recent, today] = await Promise.all([this.recentItems(), this.countToday()]);
+		const items = [...[...this.incoming].reverse(), ...recent];
+		await this.embedMissing(items);
+		this.events = { at: Date.now(), list: eventsOf(items, this.vectors), today };
+	}
+
+	/** 오늘(KST) 저장한 기사 수. 못 세면 0 */
+	private async countToday() {
+		if (!this.crawled) return 0;
+		const { start, end } = kstDayRange(new Date(), new Date());
+		try {
+			return await this.crawled.countBetween(start, end);
+		} catch {
+			return 0;
+		}
+	}
+
+	/** 저장된 최근 기사 (최근 하루). 하루 안에 모은 것이 없으면(수집이 멈춤 등) 가장 최근 것으로: 칸이 비지 않게 */
+	private async recentItems(): Promise<FeedSource[]> {
+		if (!this.crawled) return [];
+		const since = new Date(Date.now() - PIPELINE_LIMITS.feedHours * 60 * 60 * 1000);
+		let rows = await this.crawled.findRecentForFeed(PIPELINE_LIMITS.feedSource, since);
+		if (!rows.length) rows = await this.crawled.findRecentForFeed(PIPELINE_LIMITS.feedSource);
+		return rows.map((row) => ({
+			title: row.title,
+			link: row.link,
+			source: row.source,
+			category: row.category?.at(-1),
+			at: kstPublished(row.publishedAt) ?? row.createdAt,
+			text: `${row.title}\n${row.lead ?? ''}`,
+		}));
+	}
+
+	/** 아직 임베딩이 없는 기사만 계산해 기억한다. 못 하면 제목으로만 묶는다 */
+	private async embedMissing(items: FeedSource[]) {
+		const missing = items.filter((item) => !this.vectors.has(item.link));
+		if (!missing.length) return;
+		try {
+			const vectors = await this.ai.embed(missing.map((item) => item.text));
+			missing.forEach((item, i) => vectors[i] && this.vectors.set(item.link, vectors[i]));
+		} catch (error) {
+			this.logger.warn(`실시간 사건 임베딩 실패, 제목으로만 묶음: ${errorMessage(error)}`);
+			return;
+		}
+		// 오래된 것부터 버린다 (Map은 넣은 순서)
+		for (const link of this.vectors.keys()) {
+			if (this.vectors.size <= PIPELINE_LIMITS.vectorCache) break;
+			this.vectors.delete(link);
+		}
 	}
 
 	private active(kind: PipelineKind) {

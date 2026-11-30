@@ -502,24 +502,18 @@
 		opacity: 0.25;
 	}
 }
-/* app/(home)/_components/LiveSection.tsx: 도는 단계 동그라미 둘레로 퍼지는 고리 */
-.np-live-ping {
-	opacity: 0;
-	animation: np-live-ping 1.6s ease-out infinite;
+/* app/(home)/_components/LiveSection.tsx: 수집 중에는 점이 더 빨리 깜빡인다 */
+.np-breaking-dot.np-live-fast {
+	animation-duration: 0.7s;
 }
-@keyframes np-live-ping {
-	0% {
-		opacity: 0.35;
-		transform: scale(0.7);
-	}
-	100% {
-		opacity: 0;
-		transform: scale(1.25);
+/* LiveViz.tsx: 선을 따라 흐르는 기사 점 (SVG animateMotion은 CSS로 멈출 수 없어, 움직임 줄이기 설정이면 점을 숨긴다) */
+@media (prefers-reduced-motion: reduce) {
+	.np-flow-dot {
+		display: none;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.np-breaking-dot,
-	.np-live-ping {
+	.np-breaking-dot {
 		animation: none;
 	}
 }

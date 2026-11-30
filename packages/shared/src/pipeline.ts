@@ -1,13 +1,13 @@
 /**
- * 뉴픽이 소식을 만드는 과정 (홈 '지금 뉴픽은', GET /pipeline/live).
- * 매시 수집(모으기 → 분야 나누기 → 같은 사건 묶기 → 속보 판정)과 매일 아침 뉴스레터 만들기를 돌 때는 실시간으로, 아닐 때는 마지막 결과를 보여 준다.
- * 언론사 기사 제목은 담지 않는다: 건수 · 키워드 · 묶음(묶음 이름은 키워드)만
+ * 홈 실시간 뉴스 (GET /pipeline/live): 매시 수집이 기사를 모아(수집) 분야별로 나누고(분류) 같은 사건끼리 묶는(뉴스) 과정.
+ * 뉴스레터는 아침 한 번이라 그사이 이슈를 메운다. 기사는 제목 · 언론사 · 분야 · 시각만, 누르면 원문 (본문 · 사진은 담지 않는다)
  */
 
-/** crawl 매시 수집 · summary 매일 아침 뉴스레터 만들기 */
-export type PipelineKind = 'crawl' | 'summary';
+/** crawl 매시 수집 */
+export type PipelineKind = 'crawl';
 
-export type PipelineState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped';
+export type PipelineState =
+  'waiting' | 'running' | 'done' | 'failed' | 'skipped';
 
 export interface PipelineStep {
   key: string;
@@ -23,8 +23,6 @@ export interface PipelineCategory {
   name: string;
   /** 기사 수 */
   count: number;
-  /** 뉴스레터 만들기에서 이 분야의 상태 (수집에서는 없음) */
-  state?: PipelineState;
 }
 
 export interface PipelineRun {
@@ -35,16 +33,41 @@ export interface PipelineRun {
   finishedAt: string | null;
   steps: PipelineStep[];
   categories: PipelineCategory[];
-  /** 기사 제목에서 많이 나온 낱말 (많은 것부터) */
-  keywords: { word: string; count: number }[];
-  /** 같은 사건 묶음 (2건 이상, 큰 것부터). 이름은 묶음 안 제목에 함께 나온 낱말 */
-  clusters: { label: string; size: number }[];
+}
+
+/** 사건 안의 기사 한 건 (제목 · 언론사 · 시각만, 누르면 원문) */
+export interface PipelineArticle {
+  title: string;
+  link: string;
+  source: string;
+  /** 보도 시각 (ISO) */
+  at: string;
+}
+
+/**
+ * 실시간 사건: 같은 사건을 다룬 기사 묶음 (제목이 비슷하거나 뜻이 비슷한 기사). 한 곳만 다뤘으면 기사 한 건짜리.
+ * articles는 가장 먼저 보도한 기사부터 (첫 기사가 대표)
+ */
+export interface PipelineEvent {
+  /** 바뀌지 않는 이름 (대표 기사 링크) */
+  id: string;
+  category: string;
+  /** 가장 최근 보도 시각 (ISO) */
+  at: string;
+  /** 보도한 언론사 수 */
+  outlets: number;
+  articles: PipelineArticle[];
 }
 
 export interface PipelineLive {
-  /** 마지막(또는 지금 도는) 수집 · 뉴스레터 만들기. 아직 한 번도 돌지 않았으면 null */
+  /** 최근 사건 (여러 곳이 다룬 사건이 먼저, 그 안에서는 최근 보도 순). 수집이 도는 동안은 분야를 읽을 때마다 늘어난다 */
+  events: PipelineEvent[];
+  /** 오늘(KST) 모은 기사 수 (수집 중이면 아직 저장 전인 것도 더한다) */
+  today: number;
+  /** 수집이 도는 동안 이번에 들어온 기사 (새것부터, 저장 전). 수집 중이 아니면 빈 목록 */
+  arrivals: (PipelineArticle & { category: string })[];
+  /** 마지막(또는 지금 도는) 수집. 아직 한 번도 돌지 않았으면 null */
   crawl: PipelineRun | null;
-  summary: PipelineRun | null;
-  /** 다음 예약 시각 (ISO). 예약 작업이 꺼져 있으면 null */
-  next: { crawl: string | null; summary: string | null };
+  /** 다음 수집 시각 (ISO). 예약 작업이 꺼져 있으면 null */
+  next: { crawl: string | null };
 }

@@ -1,81 +1,136 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PipelineLive, PipelineRun } from '@newpick/shared';
-import LiveSection from './LiveSection';
+import type { PipelineEvent, PipelineLive, PipelineRun } from '@newpick/shared';
+import LiveSection, { bandStatus, crawlProgress, sectionCounts } from './LiveSection';
 
 const live = vi.fn<() => Promise<PipelineLive>>();
 vi.mock('@/api/edition', () => ({ fetchPipelineLive: () => live() }));
 afterEach(cleanup);
 
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+/** 사건 (기사 n건, n곳) */
+const event = (id: string, n: number): PipelineEvent => ({
+	id,
+	category: '정치',
+	at: minutesAgo(5),
+	outlets: n,
+	articles: Array.from({ length: n }, (_, i) => ({
+		link: `${id}-${i}`,
+		title: `${id} 기사 ${i}`,
+		source: `언론사${i}`,
+		at: minutesAgo(5 + i),
+	})),
+});
 const crawl = (over: Partial<PipelineRun> = {}): PipelineRun => ({
 	kind: 'crawl',
 	status: 'done',
 	startedAt: '2026-11-24T01:00:00.000Z',
 	finishedAt: '2026-11-24T01:03:00.000Z',
-	steps: [
-		{ key: 'fetch', label: '기사 모으기', state: 'done', count: 48, progress: [6, 6] },
-		{ key: 'classify', label: '분야 나누기', state: 'done', count: 46 },
-		{ key: 'cluster', label: '같은 사건 묶기', state: 'done', count: 2 },
-		{ key: 'breaking', label: '속보 판정', state: 'done', count: 0 },
-	],
-	categories: [
-		{ name: '경제', count: 12 },
-		{ name: '정치', count: 6 },
-	],
-	keywords: [{ word: '코스피', count: 5 }],
-	clusters: [{ label: '룰라 · 브라질', size: 3 }],
+	steps: [],
+	categories: [],
 	...over,
 });
+const liveWith = (
+	events: PipelineEvent[],
+	run: PipelineRun | null = crawl(),
+	today = 120,
+	arrivals: PipelineLive['arrivals'] = [],
+): PipelineLive => ({
+	events,
+	today,
+	arrivals,
+	crawl: run,
+	next: { crawl: null },
+});
 
-const renderIt = () =>
+const renderIt = (client = new QueryClient()) =>
 	render(
-		<QueryClientProvider client={new QueryClient()}>
+		<QueryClientProvider client={client}>
 			<LiveSection />
 		</QueryClientProvider>,
 	);
 
-describe("홈 '지금 뉴픽은'", () => {
-	it('마지막 수집: 단계마다 센 수, 분야별 건수 · 낱말 · 묶음, 마지막 · 다음 수집 시각 (KST)', async () => {
-		live.mockResolvedValueOnce({
-			crawl: crawl(),
-			summary: null,
-			next: { crawl: '2026-11-24T02:00:00.000Z', summary: null },
-		});
-		renderIt();
-		expect(await screen.findByText('새 기사 48건')).toBeTruthy();
-		expect(screen.getByText('46건 저장')).toBeTruthy();
-		expect(screen.getByText('묶음 2개')).toBeTruthy();
-		expect(screen.getByText('속보 없음')).toBeTruthy();
-		expect(screen.getByText('마지막 수집 10:03 · 다음 수집 11:00')).toBeTruthy();
-		expect(screen.getByText('룰라 · 브라질')).toBeTruthy();
-		expect(screen.getByText('코스피')).toBeTruthy();
-		expect(screen.getByRole('listitem', { name: '기사 모으기: 끝남' })).toBeTruthy();
+describe('실시간 뉴스 띠: 상태 · 막대', () => {
+	const at = (hhmm: string) => Date.parse(`2026-11-24T${hhmm}:00+09:00`);
+	const steps = (fetch: [number, number], rest: 'waiting' | 'done' = 'waiting'): PipelineRun['steps'] => [
+		{ key: 'fetch', label: '', state: fetch[0] === fetch[1] ? 'done' : 'running', count: 10, progress: fetch },
+		{ key: 'classify', label: '', state: rest },
+		{ key: 'cluster', label: '', state: rest },
+		{ key: 'breaking', label: '', state: rest },
+	];
+
+	it('수집 진행: 모으기 60% · 분야 나누기 30% · 묶기 · 속보 판정 5%씩', () => {
+		expect(crawlProgress(crawl({ steps: steps([3, 6]) }))).toBeCloseTo(0.3);
+		expect(crawlProgress(crawl({ steps: steps([6, 6], 'done') }))).toBe(1);
 	});
 
-	it('도는 중: 진행(끝낸 수/전체)과 기다리는 단계, 시작 시각', async () => {
-		live.mockResolvedValueOnce({
-			crawl: crawl({
-				status: 'running',
-				finishedAt: null,
-				steps: [
-					{ key: 'fetch', label: '기사 모으기', state: 'running', count: 9, progress: [2, 6] },
-					{ key: 'classify', label: '분야 나누기', state: 'waiting' },
-					{ key: 'cluster', label: '같은 사건 묶기', state: 'waiting' },
-					{ key: 'breaking', label: '속보 판정', state: 'waiting' },
-				],
-			}),
-			summary: null,
-			next: { crawl: null, summary: null },
+	it('수집 사이: 오늘 건수 · 다음 수집까지 남은 분, 막대는 지난 수집부터 다음 수집까지 지난 만큼', () => {
+		const live = {
+			...liveWith([]),
+			crawl: crawl({ finishedAt: new Date(at('10:00')).toISOString() }),
+			next: { crawl: new Date(at('11:00')).toISOString() },
+			today: 1284,
+		};
+		expect(bandStatus(live, at('10:37'))).toEqual({
+			status: ['오늘 1,284건', '다음 수집까지 23분'],
+			progress: 37 / 60,
 		});
-		renderIt();
-		expect(await screen.findByText('2/6 분야')).toBeTruthy();
-		expect(screen.getAllByText('기다림')).toHaveLength(3);
-		expect(screen.getByText('새 기사를 모으고 있어요 · 10:00 시작')).toBeTruthy();
+	});
+});
+
+describe('홈 실시간 뉴스 (수집 파이프라인)', () => {
+	const arrival = (n: number, category: string) => ({
+		title: `들어온 기사 ${n}`,
+		link: `in-${n}`,
+		source: 'KBS',
+		category,
+		at: minutesAgo(0),
 	});
 
-	it('아직 한 번도 돌지 않았으면 그리지 않는다', async () => {
-		live.mockResolvedValueOnce({ crawl: null, summary: null, next: { crawl: null, summary: null } });
+	it('분야별 기사 수: 수집 중이면 이번에 들어온 기사로, 아니면 마지막 수집으로 (정치 · 경제 · 사회 · 생활 · 세계 · IT 순)', () => {
+		const done = crawl({
+			categories: [
+				{ name: '경제', count: 27 },
+				{ name: 'IT', count: 3 },
+			],
+		});
+		expect(sectionCounts(liveWith([], done))).toEqual([0, 27, 0, 0, 0, 3]);
+		const running = crawl({ status: 'running', finishedAt: null, categories: [{ name: '경제', count: 27 }] });
+		expect(
+			sectionCounts(liveWith([], running, 0, [arrival(1, '정치'), arrival(2, '정치'), arrival(3, '세계')])),
+		).toEqual([2, 0, 0, 0, 1, 0]);
+	});
+
+	it('LIVE · 실시간 뉴스와 상태 한 줄, 그 아래 그림 (사건 제목을 누르면 원문). 아래 한 줄 기사는 따로 없다', async () => {
+		live.mockResolvedValueOnce(liveWith([event('a', 6), event('b', 3)]));
+		renderIt();
+		expect(await screen.findByText('실시간 뉴스')).toBeTruthy();
+		expect(screen.getByText('오늘 120건 · 10:03 수집')).toBeTruthy();
+		const links = screen.getAllByRole('link', { name: /a 기사 0/ });
+		expect(links[0].getAttribute('href')).toBe('a-0');
+		expect(links[0].getAttribute('target')).toBe('_blank');
+		expect(screen.getAllByRole('img', { name: /뉴스가 되는 그림/ }).length).toBeGreaterThan(0);
+	});
+
+	it('수집 중이면 수집 중 · 진행 상태', async () => {
+		live.mockResolvedValueOnce(
+			liveWith(
+				[event('a', 2)],
+				crawl({
+					status: 'running',
+					finishedAt: null,
+					steps: [{ key: 'fetch', label: '기사 모으기', state: 'running', count: 42, progress: [3, 6] }],
+				}),
+			),
+		);
+		renderIt();
+		expect(await screen.findByText('수집 중')).toBeTruthy();
+		expect(screen.getByText('3/6 분야 · 새 기사 42건')).toBeTruthy();
+	});
+
+	it('아직 기사가 없으면 그리지 않는다', async () => {
+		live.mockResolvedValueOnce(liveWith([], null, 0));
 		const { container } = renderIt();
 		await new Promise((r) => setTimeout(r, 0));
 		expect(container.textContent).toBe('');

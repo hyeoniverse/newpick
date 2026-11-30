@@ -5,6 +5,7 @@ import { CrawledNews } from './schema/crawling.schema';
 import { FindCategoryService } from 'src/category/find-category.service';
 import { errorMessage } from 'src/common/error-message';
 import { PipelineLiveService } from 'src/pipeline/pipeline-live.service';
+import { SECTION_CATEGORY } from 'src/pipeline/pipeline';
 
 /**
  * 분야 첫 화면에서 한 번에 가져오는 '최신 기사' 목록 수 (시간순, 헤드라인 아래).
@@ -38,7 +39,7 @@ export class CrawlingService {
 		private readonly crawlerService: CrawlerService,
 		private readonly crawlingRepository: CrawlingRepository,
 		private readonly findCategoryService: FindCategoryService,
-		/** 홈 '지금 뉴픽은'에 진행을 알린다 (수집이 돌 때만 반영된다) */
+		/** 홈 실시간 뉴스에 진행을 알린다 (수집이 돌 때만 반영된다) */
 		@Optional() private readonly pipeline?: PipelineLiveService,
 	) {}
 
@@ -114,7 +115,10 @@ export class CrawlingService {
 					fresh.map((news) => async () => this.crawlingNewsDetail(news)),
 				);
 				// 크롤링 최종 결과 배열에 저장
-				crawlingResultData.push(...crawlingNewsDetail.filter((news) => news != null));
+				const arrived = crawlingNewsDetail.filter((news) => news != null);
+				crawlingResultData.push(...arrived);
+				// 홈 실시간 뉴스: 분야 하나를 읽을 때마다 바로 보이게 (분야는 섹션으로, 저장 전)
+				this.pipeline?.arrive(arrived, SECTION_CATEGORY[link.split('/').pop() ?? ''] ?? '');
 				this.pipeline?.step('crawl', 'fetch', {
 					count: crawlingResultData.length,
 					progress: [index + 1, this.links.length],

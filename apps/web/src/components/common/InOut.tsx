@@ -49,13 +49,8 @@ const PARTS: Record<InOutKind, InOutPart[]> = {
 		['ol > li', 'settle'],
 		['ol > li a > span:first-child', 'thud'],
 	],
-	// 단계 동그라미가 왼쪽부터 차례로 찍히고 사이 실선이 그어진 뒤, 막대 · 낱말 · 묶음이 내려앉는다
-	live: [
-		['ol > li', 'step'],
-		['[data-live-line]', 'trace'],
-		['.grid > div > h3', 'settle'],
-		['.grid li', 'cascade'],
-	],
+	// 어두운 띠가 위에서 펼쳐진다 (안의 제목은 계속 흐른다)
+	live: [['section', 'unroll']],
 	// 칸 전체는 판으로 아래에서 올라오고(StackPanel), 분야 카드는 첫 카드 자리에 겹쳐 있다가 오른쪽으로 한 장씩 펼쳐진다.
 	// 슬라이더에 지금 보이는 카드만 (다음 페이지 카드가 보이는 영역을 가로질러 지나가지 않게)
 	subscribe: [
