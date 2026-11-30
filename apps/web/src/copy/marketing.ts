@@ -22,16 +22,25 @@ export const HOME = {
 	/** 홈 실시간 뉴스 (LiveSection, 체험하기 아래): 수집하는 모습을 파이프라인 그림으로 (사건 제목을 누르면 원문) */
 	live: {
 		title: '실시간 뉴스',
-		crawling: '수집 중',
 		vizPipeline: '네이버 뉴스에서 모은 기사가 분야별로 나뉘고 같은 사건끼리 묶여 뉴스가 되는 그림',
 		vizSource: '네이버 뉴스',
 		stages: { collect: '수집', classify: '분류', news: '뉴스' },
-		lastCrawl: (time: string) => `${time} 수집`,
+		/** 제목 아래 한 줄 */
+		note: '매시 네이버 뉴스에서 기사를 모아 같은 사건끼리 묶어요.',
+		noteCrawling: '지금 네이버 뉴스에서 기사를 모으고 있어요.',
 		outlets: (n: number) => `${n}곳`,
-		sections: (done: number, total: number) => `${done}/${total} 분야`,
 		newArticles: (n: number) => `새 기사 ${n.toLocaleString()}건`,
-		today: (n: number) => `오늘 ${n.toLocaleString()}건`,
-		nextIn: (minutes: number) => `다음 수집까지 ${minutes}분`,
+		/** 오른쪽 숫자 둘: 이름 · 값 */
+		stat: {
+			today: '오늘 모은 기사',
+			next: '다음 수집',
+			last: '마지막 수집',
+			progress: '수집 진행',
+			fresh: '이번에 들어온 기사',
+		},
+		count: (n: number) => `${n.toLocaleString()}건`,
+		minutesLater: (minutes: number) => `${minutes}분 뒤`,
+		sections: (done: number, total: number) => `${done}/${total} 분야`,
 	},
 	/** 홈 '나를 위한 소식' (로그인했을 때, PersonalSection) */
 	personal: {

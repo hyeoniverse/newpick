@@ -30,13 +30,29 @@ const LABEL = 24;
 
 const cut = (text: string, n: number) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
+/** 분야 색 (home.css .np-live의 --np-live-0~5, SECTIONS 순서). 모르는 분야는 primary */
+export const sectionColor = (i: number) =>
+	i >= 0 && i < SECTIONS.length ? `var(--np-live-${i})` : 'var(--color-primary)';
+
 /**
  * 선(path)을 따라 계속 흐르는 점들 (SVG animateMotion). 움직임 줄이기 설정이면 CSS가 숨긴다 (home.css .np-flow-dot).
  * 시작을 음수로 둬 처음부터 선 위에 흩어져 있게 한다 (양수면 시작 전까지 점이 그림 왼쪽 위 (0, 0)에 머문다)
  */
-function Flow({ path, dots, dur, offset }: { path: string; dots: number; dur: number; offset: number }) {
+function Flow({
+	path,
+	dots,
+	dur,
+	offset,
+	color,
+}: {
+	path: string;
+	dots: number;
+	dur: number;
+	offset: number;
+	color: string;
+}) {
 	return Array.from({ length: dots }, (_, k) => (
-		<circle key={k} r="3" className="np-flow-dot fill-primary">
+		<circle key={k} r="3.5" className="np-flow-dot" style={{ fill: color }}>
 			<animateMotion dur={`${dur}s`} begin={`-${((k / dots) * dur + offset).toFixed(2)}s`} repeatCount="indefinite">
 				<mpath href={`#${path}`} />
 			</animateMotion>
@@ -44,9 +60,9 @@ function Flow({ path, dots, dur, offset }: { path: string; dots: number; dur: nu
 	));
 }
 
-/** 선 (옅게) */
-function Line({ id, d }: { id: string; d: string }) {
-	return <path id={id} d={d} className="fill-none stroke-current opacity-15" strokeWidth="1.5" />;
+/** 선 (분야 색으로 옅게) */
+function Line({ id, d, color }: { id: string; d: string; color: string }) {
+	return <path id={id} d={d} className="fill-none opacity-25" style={{ stroke: color }} strokeWidth="2" />;
 }
 
 /** 단계 머리말: 번호 동그라미 + 이름 */
@@ -79,8 +95,16 @@ function Arrow({ x }: { x: number }) {
 function Source({ x, y, width, total }: { x: number; y: number; width: number; total: number }) {
 	return (
 		<g data-source>
-			<rect x={x} y={y} width={width} height="64" rx="12" className="fill-current opacity-[0.06]" />
-			<rect x={x} y={y} width={width} height="64" rx="12" className="fill-none stroke-current opacity-30" />
+			<rect x={x} y={y} width={width} height="64" rx="12" className="fill-primary opacity-[0.08]" />
+			<rect
+				x={x}
+				y={y}
+				width={width}
+				height="64"
+				rx="12"
+				className="fill-none stroke-primary opacity-40"
+				strokeWidth="1.5"
+			/>
 			<text x={x + width / 2} y={y + 27} textAnchor="middle" className="fill-current text-[13px] font-semibold">
 				{COPY.vizSource}
 			</text>
@@ -91,30 +115,45 @@ function Source({ x, y, width, total }: { x: number; y: number; width: number; t
 	);
 }
 
-/** 2 분류: 분야 칸 하나 (이름 · 막대 · 수) */
-function Bin({ x, y, name, count, max }: { x: number; y: number; name: string; count: number; max: number }) {
+/** 2 분류: 분야 칸 하나 (분야 색 점 · 이름 · 막대 · 수) */
+function Bin({
+	x,
+	y,
+	name,
+	count,
+	max,
+	color,
+}: {
+	x: number;
+	y: number;
+	name: string;
+	count: number;
+	max: number;
+	color: string;
+}) {
 	return (
 		<g>
-			<text x={x} y={y + 4} className="fill-current text-[13px] font-semibold">
+			<circle cx={x + 4} cy={y} r="4" style={{ fill: color }} />
+			<text x={x + 14} y={y + 4} className="fill-current text-[13px] font-semibold">
 				{name}
 			</text>
-			<rect x={x + 40} y={y - 4} width="70" height="8" rx="4" className="fill-current opacity-10" />
-			<rect x={x + 40} y={y - 4} width={70 * (count / Math.max(1, max))} height="8" rx="4" className="fill-primary" />
-			<text x={x + 118} y={y + 4} className="fill-current text-[12px] opacity-60">
+			<rect x={x + 54} y={y - 4} width="64" height="8" rx="4" className="opacity-15" style={{ fill: color }} />
+			<rect x={x + 54} y={y - 4} width={64 * (count / Math.max(1, max))} height="8" rx="4" style={{ fill: color }} />
+			<text x={x + 126} y={y + 4} className="fill-current text-[12px] opacity-60">
 				{count.toLocaleString()}
 			</text>
 		</g>
 	);
 }
 
-/** 3 뉴스: 사건 하나 (언론사 수만큼 점 · 제목 · n곳, 누르면 원문) */
-function EventRow({ x, y, event }: { x: number; y: number; event: PipelineEvent }) {
+/** 3 뉴스: 사건 하나 (분야 색으로 언론사 수만큼 점 · 제목 · n곳, 누르면 원문) */
+function EventRow({ x, y, event, color }: { x: number; y: number; event: PipelineEvent; color: string }) {
 	const dots = Math.min(event.outlets, 8);
 	const lead = event.articles[0];
 	return (
 		<g data-event={event.id}>
 			{Array.from({ length: dots }, (_, k) => (
-				<circle key={k} cx={x + k * 9} cy={y} r="3.5" className="fill-primary" />
+				<circle key={k} cx={x + k * 9} cy={y} r="3.5" style={{ fill: color }} />
 			))}
 			<a href={lead.link} target="_blank" rel="noopener noreferrer" className="hover:underline">
 				<title>{lead.title}</title>
@@ -149,7 +188,12 @@ export default function PipelineViz({ counts, events, running }: PipelineVizProp
 
 	return (
 		<>
-			<svg viewBox="0 0 1000 250" className="h-auto w-full mobile:hidden" role="img" aria-label={COPY.vizPipeline}>
+			<svg
+				viewBox="0 0 1000 250"
+				className="np-live h-auto w-full mobile:hidden"
+				role="img"
+				aria-label={COPY.vizPipeline}
+			>
 				<StageHead x={30} n={1} label={COPY.stages.collect} />
 				<Arrow x={265} />
 				<StageHead x={340} n={2} label={COPY.stages.classify} />
@@ -158,36 +202,59 @@ export default function PipelineViz({ counts, events, running }: PipelineVizProp
 				<Source x={30} y={111} width={170} total={total} />
 				{SECTIONS.map((name, i) => (
 					<g key={name} data-section={name}>
-						<Line id={`${id}-c${i}`} d={`M200 143 C 270 143, 270 ${binY(i)}, 336 ${binY(i)}`} />
-						<Flow path={`${id}-c${i}`} dots={dotsFor(counts[i] ?? 0, max)} dur={dur} offset={i * 0.21} />
-						<Bin x={340} y={binY(i)} name={name} count={counts[i] ?? 0} max={max} />
+						<Line id={`${id}-c${i}`} d={`M200 143 C 270 143, 270 ${binY(i)}, 336 ${binY(i)}`} color={sectionColor(i)} />
+						<Flow
+							path={`${id}-c${i}`}
+							dots={dotsFor(counts[i] ?? 0, max)}
+							dur={dur}
+							offset={i * 0.21}
+							color={sectionColor(i)}
+						/>
+						<Bin x={340} y={binY(i)} name={name} count={counts[i] ?? 0} max={max} color={sectionColor(i)} />
 					</g>
 				))}
 				{top.map((event, j) => {
-					const from = binY(sectionOf(event.category));
+					const section = sectionOf(event.category);
+					const from = binY(section);
+					const color = sectionColor(section);
 					return (
 						<g key={event.id}>
-							<Line id={`${id}-n${j}`} d={`M492 ${from} C 545 ${from}, 545 ${eventY(j)}, 596 ${eventY(j)}`} />
-							<Flow path={`${id}-n${j}`} dots={2} dur={dur} offset={j * 0.33} />
-							<EventRow x={606} y={eventY(j)} event={event} />
+							<Line
+								id={`${id}-n${j}`}
+								d={`M500 ${from} C 550 ${from}, 550 ${eventY(j)}, 596 ${eventY(j)}`}
+								color={color}
+							/>
+							<Flow path={`${id}-n${j}`} dots={2} dur={dur} offset={j * 0.33} color={color} />
+							<EventRow x={606} y={eventY(j)} event={event} color={color} />
 						</g>
 					);
 				})}
 			</svg>
-			<svg viewBox="0 0 360 250" className="hidden h-auto w-full mobile:block" role="img" aria-label={COPY.vizPipeline}>
+			<svg
+				viewBox="0 0 360 250"
+				className="np-live hidden h-auto w-full mobile:block"
+				role="img"
+				aria-label={COPY.vizPipeline}
+			>
 				<StageHead x={16} n={1} label={COPY.stages.collect} />
 				<Arrow x={150} />
 				<StageHead x={196} n={2} label={COPY.stages.classify} />
 				<Source x={8} y={111} width={120} total={total} />
 				{SECTIONS.map((name, i) => (
 					<g key={name} data-section={name}>
-						<Line id={`${id}-m${i}`} d={`M128 143 C 165 143, 165 ${binY(i)}, 192 ${binY(i)}`} />
-						<Flow path={`${id}-m${i}`} dots={dotsFor(counts[i] ?? 0, max)} dur={dur} offset={i * 0.21} />
-						<Bin x={196} y={binY(i)} name={name} count={counts[i] ?? 0} max={max} />
+						<Line id={`${id}-m${i}`} d={`M128 143 C 160 143, 160 ${binY(i)}, 188 ${binY(i)}`} color={sectionColor(i)} />
+						<Flow
+							path={`${id}-m${i}`}
+							dots={dotsFor(counts[i] ?? 0, max)}
+							dur={dur}
+							offset={i * 0.21}
+							color={sectionColor(i)}
+						/>
+						<Bin x={192} y={binY(i)} name={name} count={counts[i] ?? 0} max={max} color={sectionColor(i)} />
 					</g>
 				))}
 			</svg>
-			<div className="hidden flex-col gap-2 mobile:flex">
+			<div className="np-live hidden flex-col gap-2 mobile:flex">
 				<span className="flex items-center gap-2 font-bold">
 					<span className="flex size-[18px] items-center justify-center rounded-full bg-primary text-[11px] text-[#ffffff]">
 						3
@@ -197,7 +264,11 @@ export default function PipelineViz({ counts, events, running }: PipelineVizProp
 				<ul className="m-0 flex list-none flex-col gap-2 p-0">
 					{top.map((event) => (
 						<li key={event.id} className="flex min-w-0 items-center gap-2 text-small" data-event={event.id}>
-							<span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+							<span
+								className="size-2 shrink-0 rounded-full"
+								style={{ background: sectionColor(sectionOf(event.category)) }}
+								aria-hidden
+							/>
 							<a
 								href={event.articles[0].link}
 								target="_blank"

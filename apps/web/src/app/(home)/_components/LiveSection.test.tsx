@@ -65,7 +65,7 @@ describe('실시간 뉴스 띠: 상태 · 막대', () => {
 		expect(crawlProgress(crawl({ steps: steps([6, 6], 'done') }))).toBe(1);
 	});
 
-	it('수집 사이: 오늘 건수 · 다음 수집까지 남은 분, 막대는 지난 수집부터 다음 수집까지 지난 만큼', () => {
+	it('수집 사이: 오늘 모은 기사 · 다음 수집까지 남은 분, 진행은 지난 수집부터 다음 수집까지 지난 만큼', () => {
 		const live = {
 			...liveWith([]),
 			crawl: crawl({ finishedAt: new Date(at('10:00')).toISOString() }),
@@ -73,8 +73,27 @@ describe('실시간 뉴스 띠: 상태 · 막대', () => {
 			today: 1284,
 		};
 		expect(bandStatus(live, at('10:37'))).toEqual({
-			status: ['오늘 1,284건', '다음 수집까지 23분'],
+			stats: [
+				{ label: '오늘 모은 기사', value: '1,284건' },
+				{ label: '다음 수집', value: '23분 뒤' },
+			],
 			progress: 37 / 60,
+		});
+		// 예약이 꺼져 있으면(로컬 등) 마지막 수집 시각
+		expect(bandStatus({ ...live, next: { crawl: null } }, at('10:37')).stats[1]).toEqual({
+			label: '마지막 수집',
+			value: '10:00',
+		});
+	});
+
+	it('수집 중: 수집 진행 n/6 분야 · 이번에 들어온 기사', () => {
+		const running = { ...liveWith([]), crawl: crawl({ status: 'running', finishedAt: null, steps: steps([3, 6]) }) };
+		expect(bandStatus(running, at('10:37'))).toEqual({
+			stats: [
+				{ label: '수집 진행', value: '3/6 분야' },
+				{ label: '이번에 들어온 기사', value: '10건' },
+			],
+			progress: 0.3,
 		});
 	});
 });
@@ -102,18 +121,22 @@ describe('홈 실시간 뉴스 (수집 파이프라인)', () => {
 		).toEqual([2, 0, 0, 0, 1, 0]);
 	});
 
-	it('LIVE · 실시간 뉴스와 상태 한 줄, 그 아래 그림 (사건 제목을 누르면 원문). 아래 한 줄 기사는 따로 없다', async () => {
+	it('LIVE · 큰 제목 · 한 줄 설명, 오른쪽 숫자 둘, 그 아래 그림 (사건 제목을 누르면 원문)', async () => {
 		live.mockResolvedValueOnce(liveWith([event('a', 6), event('b', 3)]));
 		renderIt();
-		expect(await screen.findByText('실시간 뉴스')).toBeTruthy();
-		expect(screen.getByText('오늘 120건 · 10:03 수집')).toBeTruthy();
+		expect(await screen.findByRole('heading', { name: '실시간 뉴스' })).toBeTruthy();
+		expect(screen.getByText('LIVE')).toBeTruthy();
+		expect(screen.getByText('매시 네이버 뉴스에서 기사를 모아 같은 사건끼리 묶어요.')).toBeTruthy();
+		expect(screen.getByText('오늘 모은 기사')).toBeTruthy();
+		expect(screen.getByText('120건')).toBeTruthy();
+		expect(screen.getByText('10:03')).toBeTruthy();
 		const links = screen.getAllByRole('link', { name: /a 기사 0/ });
 		expect(links[0].getAttribute('href')).toBe('a-0');
 		expect(links[0].getAttribute('target')).toBe('_blank');
 		expect(screen.getAllByRole('img', { name: /뉴스가 되는 그림/ }).length).toBeGreaterThan(0);
 	});
 
-	it('수집 중이면 수집 중 · 진행 상태', async () => {
+	it('수집 중이면 설명 · 숫자가 수집 진행으로', async () => {
 		live.mockResolvedValueOnce(
 			liveWith(
 				[event('a', 2)],
@@ -125,8 +148,9 @@ describe('홈 실시간 뉴스 (수집 파이프라인)', () => {
 			),
 		);
 		renderIt();
-		expect(await screen.findByText('수집 중')).toBeTruthy();
-		expect(screen.getByText('3/6 분야 · 새 기사 42건')).toBeTruthy();
+		expect(await screen.findByText('지금 네이버 뉴스에서 기사를 모으고 있어요.')).toBeTruthy();
+		expect(screen.getByText('3/6 분야')).toBeTruthy();
+		expect(screen.getByText('42건')).toBeTruthy();
 	});
 
 	it('아직 기사가 없으면 그리지 않는다', async () => {

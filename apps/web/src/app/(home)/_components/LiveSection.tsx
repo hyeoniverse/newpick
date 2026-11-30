@@ -36,30 +36,60 @@ export function crawlProgress(run: PipelineRun) {
 	return Math.min(1, fetch * 0.6 + classify * 0.3 + (done('cluster') ? 0.05 : 0) + (done('breaking') ? 0.05 : 0));
 }
 
-/** 다음 수집까지 남은 시간, 없으면 마지막 수집 시각 */
-function untilNext(next: number | null, finishedAt: string | null | undefined, now: number) {
-	if (next) return COPY.nextIn(Math.max(1, Math.ceil((next - now) / MINUTE)));
-	return finishedAt ? COPY.lastCrawl(clock(finishedAt)) : '';
-}
+export type LiveStat = { label: string; value: string };
 
 /**
- * 오른쪽 위 상태와 진행선(0~1). 수집 중: 'n/6 분야 · 새 기사 n건'과 진행.
- * 수집 사이: '오늘 n건 · 다음 수집까지 n분'과 지난 수집부터 다음 수집까지 지난 만큼
+ * 오른쪽 숫자 둘과 둥근 진행(0~1).
+ * 수집 중: '수집 진행 3/6 분야' · '이번에 들어온 기사 42건', 진행은 수집 진행.
+ * 수집 사이: '오늘 모은 기사 1,284건' · '다음 수집 23분 뒤'(예약이 꺼져 있으면 '마지막 수집 10:03'), 진행은 지난 수집부터 다음 수집까지 지난 만큼
  */
-export function bandStatus(live: PipelineLive, now: number) {
+export function bandStatus(live: PipelineLive, now: number): { stats: LiveStat[]; progress: number } {
 	const crawl = live.crawl;
 	if (crawl?.status === 'running') {
 		const fetch = crawl.steps.find((s) => s.key === 'fetch');
 		const [done, total] = fetch?.progress ?? [0, 0];
 		return {
-			status: [COPY.sections(done, total), COPY.newArticles(fetch?.count ?? 0)],
+			stats: [
+				{ label: COPY.stat.progress, value: COPY.sections(done, total) },
+				{ label: COPY.stat.fresh, value: COPY.count(fetch?.count ?? 0) },
+			],
 			progress: crawlProgress(crawl),
 		};
 	}
 	const next = live.next.crawl ? Date.parse(live.next.crawl) : null;
 	const last = crawl?.finishedAt ? Date.parse(crawl.finishedAt) : null;
 	const progress = next && last && next > last ? Math.min(1, Math.max(0, (now - last) / (next - last))) : 0;
-	return { status: [COPY.today(live.today), untilNext(next, crawl?.finishedAt, now)].filter(Boolean), progress };
+	const when: LiveStat | null = next
+		? { label: COPY.stat.next, value: COPY.minutesLater(Math.max(1, Math.ceil((next - now) / MINUTE))) }
+		: crawl?.finishedAt
+			? { label: COPY.stat.last, value: clock(crawl.finishedAt) }
+			: null;
+	return { stats: [{ label: COPY.stat.today, value: COPY.count(live.today) }, ...(when ? [when] : [])], progress };
+}
+
+/** 둥근 진행 (0~1): 수집 중이면 빨강, 아니면 primary */
+function Ring({ progress, running }: { progress: number; running: boolean }) {
+	const r = 15;
+	const length = 2 * Math.PI * r;
+	return (
+		<svg viewBox="0 0 36 36" className="size-9 shrink-0 -rotate-90" aria-hidden>
+			<circle cx="18" cy="18" r={r} className="fill-none stroke-border" strokeWidth="3" />
+			<circle
+				cx="18"
+				cy="18"
+				r={r}
+				className={cx(
+					'fill-none [transition:stroke-dashoffset_1s_linear]',
+					running ? 'stroke-error' : 'stroke-primary',
+				)}
+				strokeWidth="3"
+				strokeLinecap="round"
+				strokeDasharray={length}
+				strokeDashoffset={length * (1 - progress)}
+				data-live-progress={progress.toFixed(3)}
+			/>
+		</svg>
+	);
 }
 
 /** 분야별 기사 수 (SECTIONS 순서): 수집 중이면 이번에 들어온 기사, 아니면 마지막 수집 */
@@ -73,8 +103,8 @@ export function sectionCounts(live: PipelineLive) {
 /**
  * 홈 실시간 뉴스 (체험하기 바로 아래): 수집 → 분류 → 뉴스를 파이프라인 그림으로 (LiveViz, 마지막 또는 지금 도는 수집의 실제 숫자).
  * 뉴스레터는 아침 한 번이라 그사이 이슈를 메운다. 바탕 없이 칸 너비를 다 쓴다.
- * - 위 한 줄: LIVE · 실시간 뉴스(수집 중이면 '수집 중'), 오른쪽에 '오늘 n건 · 다음 수집까지 n분' 또는 '3/6 분야 · 새 기사 42건'
- * - 그 아래 얇은 선: 수집 중이면 포인트 색으로 진행만큼, 아니면 다음 수집까지 지난 만큼
+ * - 왼쪽: LIVE(빨간 점에서 물결) · 큰 제목 · 한 줄 설명 (홈의 다른 칸 제목과 같은 짜임)
+ * - 오른쪽: 둥근 진행(수집 중이면 진행, 아니면 다음 수집까지 지난 만큼)과 숫자 둘 (bandStatus)
  * - 그림의 사건 제목을 누르면 원문. 아직 기사가 없으면 그리지 않는다
  */
 export default function LiveSection() {
@@ -93,42 +123,40 @@ export default function LiveSection() {
 
 	if (!data?.events.length) return null;
 	const running = isRunning(data);
-	const { status, progress } = bandStatus(data, now);
+	const { stats, progress } = bandStatus(data, now);
 
 	return (
 		<section
-			className="mb-40 flex flex-col gap-4 mobile:mb-24"
+			className="mb-40 flex flex-col gap-8 mobile:mb-24 mobile:gap-6"
 			data-track-section="home-live"
 			aria-label={COPY.title}
 			aria-busy={running}
 		>
-			<div className="flex flex-col gap-2">
-				<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-					<div className="flex items-center gap-2 font-bold">
-						<span
-							className={cx('np-breaking-dot size-2 rounded-full bg-primary', running && 'np-live-fast')}
-							aria-hidden
-						/>
-						<span className="tracking-[0.08em] text-primary">LIVE</span>
-						<span>{running ? COPY.crawling : COPY.title}</span>
-					</div>
-					{status.length > 0 && (
-						<span className="ml-auto text-small text-sub-text tabular-nums" aria-live="polite">
-							{status.join(' · ')}
+			<div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+				<div className="flex flex-col gap-1">
+					{/* LIVE: 빨간 점에서 물결이 퍼진다 (수집 중이면 더 빨리) */}
+					<span className="flex items-center gap-2 text-small font-bold tracking-[0.12em] text-error">
+						<span className="relative flex size-2.5" aria-hidden>
+							<span
+								className={cx('np-live-ripple absolute inset-0 rounded-full bg-error', running && 'np-live-fast')}
+							/>
+							<span className="relative size-2.5 rounded-full bg-error" />
 						</span>
-					)}
+						LIVE
+					</span>
+					<h2 className="m-0 text-[1.625rem] leading-tight font-bold mobile:text-[1.375rem]">{COPY.title}</h2>
+					<p className="m-0 text-small text-sub-text">{running ? COPY.noteCrawling : COPY.note}</p>
 				</div>
-				{/* 수집 중이면 진행, 아니면 다음 수집까지 지난 만큼 */}
-				<span className="relative h-0.5 overflow-hidden rounded-full bg-border" aria-hidden>
-					<span
-						className={cx(
-							'absolute inset-y-0 left-0 rounded-full [transition:width_1s_linear]',
-							running ? 'bg-primary' : 'bg-sub-text',
-						)}
-						style={{ width: `${progress * 100}%` }}
-						data-live-progress
-					/>
-				</span>
+				{/* 오른쪽: 둥근 진행 + 숫자 둘 (바뀌면 읽어 준다) */}
+				<div className="flex items-center gap-5" aria-live="polite">
+					<Ring progress={progress} running={running} />
+					{stats.map((stat, i) => (
+						<div key={stat.label} className={cx('flex flex-col', i > 0 && 'border-l border-solid border-border pl-5')}>
+							<span className="text-[0.75rem] text-sub-text">{stat.label}</span>
+							<strong className="text-[1.25rem] leading-tight font-bold tabular-nums">{stat.value}</strong>
+						</div>
+					))}
+				</div>
 			</div>
 			<PipelineViz counts={sectionCounts(data)} events={data.events} running={running} />
 		</section>
