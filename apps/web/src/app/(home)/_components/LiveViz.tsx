@@ -30,11 +30,14 @@ const LABEL = 24;
 
 const cut = (text: string, n: number) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
-/** 선(path)을 따라 계속 흐르는 점들 (SVG animateMotion). 움직임 줄이기 설정이면 CSS가 숨긴다 (home.css .np-flow-dot) */
+/**
+ * 선(path)을 따라 계속 흐르는 점들 (SVG animateMotion). 움직임 줄이기 설정이면 CSS가 숨긴다 (home.css .np-flow-dot).
+ * 시작을 음수로 둬 처음부터 선 위에 흩어져 있게 한다 (양수면 시작 전까지 점이 그림 왼쪽 위 (0, 0)에 머문다)
+ */
 function Flow({ path, dots, dur, offset }: { path: string; dots: number; dur: number; offset: number }) {
 	return Array.from({ length: dots }, (_, k) => (
 		<circle key={k} r="3" className="np-flow-dot fill-primary">
-			<animateMotion dur={`${dur}s`} begin={`${((k / dots) * dur + offset).toFixed(2)}s`} repeatCount="indefinite">
+			<animateMotion dur={`${dur}s`} begin={`-${((k / dots) * dur + offset).toFixed(2)}s`} repeatCount="indefinite">
 				<mpath href={`#${path}`} />
 			</animateMotion>
 		</circle>
