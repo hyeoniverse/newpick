@@ -40,15 +40,16 @@ export interface BreakingAlert {
 export interface BreakingAdminView {
   /** 자동 발송 켜짐 (끄면 새 후보는 보류) */
   auto: boolean;
-  /** 하루에 저절로 보내는 최대 수 */
-  dailyLimit: number;
   /** 취소할 수 있는 시간 (분) */
   holdMinutes: number;
   alerts: BreakingAlert[];
 }
 
 /** 홈 속보 띠: 나간 속보 (취소할 시간이 지났거나 발송함, 24시간 안) */
-export type BreakingNotice = Pick<BreakingAlert, 'id' | 'headline' | 'reason' | 'articles' | 'detectedAt'> & {
+export type BreakingNotice = Pick<
+  BreakingAlert,
+  'id' | 'headline' | 'reason' | 'articles' | 'detectedAt'
+> & {
   /** 홈 큰 속보 칸의 사진: 관련 기사 가운데 사진이 있는 첫 기사의 것 (없으면 null) */
   image: string | null;
 };

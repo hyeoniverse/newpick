@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type {
 	BreakingAdminView,
 	BreakingArchiveItem,
@@ -12,9 +12,10 @@ import { MysqlPrismaService } from 'src/prisma/mysql.service';
 import { AiService } from 'src/ai/ai.service';
 import { MailService } from 'src/mail/mail.service';
 import { AppException } from 'src/common/errors/app.exception';
-import { cosine } from 'src/ai-summary/article-prep';
+import { cosine, titleSimilarity } from 'src/ai-summary/article-prep';
+import { CrawlingRepository } from 'src/crawling/crawling.repository';
 import { env } from 'src/config/env';
-import { kstDayRange, toKstDate } from 'src/common/kst';
+import { kstStamp } from 'src/common/kst';
 import type { CrawledNews } from 'src/crawling/schema/crawling.schema';
 import {
 	BREAKING_LIMITS,
@@ -23,7 +24,9 @@ import {
 	BreakingEvent,
 	BreakingInput,
 	breakingPrompt,
+	cleanHeadline,
 	eventsFrom,
+	politeReason,
 } from './breaking';
 
 const HOUR = 60 * 60 * 1000;
@@ -48,12 +51,16 @@ export class BreakingService {
 		private readonly prisma: MysqlPrismaService,
 		private readonly ai: AiService,
 		private readonly mail: MailService,
+		/** 앞서 나온 기사 (이미 알려진 일인지 볼 때). 없으면 그 확인은 건너뛴다 */
+		@Optional() private readonly crawled?: CrawlingRepository,
 	) {}
 
 	/** 매시 수집 뒤: 새로 모은 기사로 속보 후보를 판정해 남긴다. 남긴 후보 수 */
 	async detect(news: CrawledNews[] | undefined) {
+		// 속보는 지금 일어난 일만: 보도한 지 freshMinutes 안의 기사만 (네이버 보도 시각은 KST 'YYYY-MM-DD HH:mm:ss')
+		const since = kstStamp(new Date(Date.now() - BREAKING_LIMITS.freshMinutes * MINUTE));
 		const articles: BreakingInput[] = (news ?? [])
-			.filter((n) => n.title?.trim())
+			.filter((n) => n.title?.trim() && typeof n.publishedAt === 'string' && n.publishedAt >= since)
 			.slice(-BREAKING_LIMITS.maxArticles)
 			.map((n) => ({
 				title: n.title.trim(),
@@ -65,6 +72,11 @@ export class BreakingService {
 			}));
 		if (!articles.length) return 0;
 
+		// 최근에 알린 속보: 판정 모델에 보여 주고(같은 소식은 빼고, 새로 일어난 일만), 판정 뒤에도 한 번 더 견준다
+		const recent = await this.prisma.breakingAlert.findMany({
+			where: { detectedAt: { gte: new Date(Date.now() - BREAKING_LIMITS.dedupeHours * HOUR) } },
+			select: { headline: true, articles: true },
+		});
 		let events: BreakingEvent[];
 		try {
 			// 오픈 모델(무료)이 먼저, 안 되면 하루 예산 안에서 Claude로: 속보를 놓치지 않게
@@ -72,7 +84,10 @@ export class BreakingService {
 				stage: 'breaking-judge',
 				prefer: 'open',
 				system: BREAKING_SYSTEM,
-				prompt: breakingPrompt(articles),
+				prompt: breakingPrompt(
+					articles,
+					recent.map((r) => r.headline),
+				),
 				schema: BREAKING_SCHEMA,
 				maxTokens: 800,
 			});
@@ -83,18 +98,12 @@ export class BreakingService {
 		}
 		if (!events.length) return 0;
 
-		const fresh = await this.withoutRepeats(events);
+		const fresh = await this.withoutRepeats(await this.onlyNew(events), recent);
 		if (!fresh.length) return 0;
-		// 자동 발송이 꺼져 있거나 오늘 상한을 채웠으면 보류 (관리자가 직접 보낼 수 있다)
-		const auto = await this.isAuto();
-		const today = kstDayRange(toKstDate(new Date()), toKstDate(new Date()));
-		let used = await this.prisma.breakingAlert.count({
-			where: { status: { in: ['scheduled', 'sent'] }, detectedAt: { gte: today.start, lte: today.end } },
-		});
+		// 자동 발송이 꺼져 있으면 보류 (관리자가 직접 보낼 수 있다). 하루 건수는 막지 않는다: 정말 중요한 일이면 몇 건이든 알린다
+		const scheduled = await this.isAuto();
 		const sendAt = new Date(Date.now() + BREAKING_LIMITS.holdMinutes * MINUTE);
 		const rows = fresh.map((e) => {
-			const scheduled = auto && used < BREAKING_LIMITS.dailyLimit;
-			if (scheduled) used++;
 			return {
 				status: scheduled ? 'scheduled' : 'held',
 				sendAt: scheduled ? sendAt : null,
@@ -118,14 +127,41 @@ export class BreakingService {
 	}
 
 	/**
-	 * 같은 사건은 두 번 올리지 않는다: 최근 후보와 관련 기사가 겹치거나, 사건 한 줄이 아주 비슷하면 뺀다.
+	 * 알려진 지 freshMinutes 안인 사건만: 기사 발행 시각이 아니라 사건이 처음 알려진 때로 본다.
+	 * 그보다 앞서(knownHours 안) 나온 기사 가운데 이번 사건 기사와 제목이 knownSimilarity 넘게 겹치는 것이 있으면 이미 알려진 일.
+	 * 앞선 기사를 못 읽으면 판정 모델의 판단만 쓴다
+	 */
+	private async onlyNew(events: BreakingEvent[]) {
+		if (!events.length || !this.crawled) return events;
+		const now = Date.now();
+		let earlier: string[];
+		try {
+			earlier = (
+				await this.crawled.findTitlesPublishedBetween(
+					new Date(now - BREAKING_LIMITS.knownHours * HOUR),
+					new Date(now - BREAKING_LIMITS.freshMinutes * MINUTE),
+					BREAKING_LIMITS.knownArticles,
+				)
+			).map((a) => a.title);
+		} catch (error) {
+			this.logger.warn(`앞선 기사 읽기 실패 (이미 알려진 일인지 건너뜀): ${(error as Error).message}`);
+			return events;
+		}
+		return events.filter((event) => {
+			const known = earlier.find((old) =>
+				event.articles.some((a) => titleSimilarity(a.title, old) >= BREAKING_LIMITS.knownSimilarity),
+			);
+			if (known) this.logger.log(`속보 후보 뺌 (이미 알려진 일): ${event.headline} ← ${known}`);
+			return !known;
+		});
+	}
+
+	/**
+	 * 같은 소식은 두 번 올리지 않는다: 최근 후보와 관련 기사가 겹치거나, 한 줄이 아주 비슷하면 뺀다.
+	 * 같은 사건이라도 새로 일어난 일은 한 줄이 달라 남는다 (판정 모델이 이미 알린 속보를 보고 새 소식만 돌려준다).
 	 * 이번 판정 안에서도 서로 견준다. 임베딩을 못 하면 기사 겹침만 본다
 	 */
-	private async withoutRepeats(events: BreakingEvent[]) {
-		const recent = await this.prisma.breakingAlert.findMany({
-			where: { detectedAt: { gte: new Date(Date.now() - BREAKING_LIMITS.dedupeHours * HOUR) } },
-			select: { headline: true, articles: true },
-		});
+	private async withoutRepeats(events: BreakingEvent[], recent: { headline: string; articles: unknown }[]) {
 		let vectors: number[][] | null = null;
 		try {
 			vectors = await this.ai.embed([...events.map((e) => e.headline), ...recent.map((r) => r.headline)]);
@@ -201,7 +237,6 @@ export class BreakingService {
 		]);
 		return {
 			auto,
-			dailyLimit: BREAKING_LIMITS.dailyLimit,
 			holdMinutes: BREAKING_LIMITS.holdMinutes,
 			alerts: rows.map((row) => ({
 				id: row.id,
@@ -239,11 +274,10 @@ export class BreakingService {
 		throw new AppException(exists ? 'CONFLICT' : 'NOT_FOUND');
 	}
 
-	/** 홈 속보 띠: 나간 속보 가운데 가장 최근 것 (취소할 시간이 지났거나 메일 보냄, 감지한 지 noticeHours 안). 없으면 null */
+	/** 홈 속보 띠 · 큰 칸: 나간 속보 가운데 가장 최근 것 (취소할 시간이 지났거나 메일 보냄). 더 새 속보가 나오거나 사용자가 닫을 때까지 보인다. 없으면 null */
 	async latestNotice(now = new Date()): Promise<BreakingNotice | null> {
 		const row = await this.prisma.breakingAlert.findFirst({
 			where: {
-				detectedAt: { gte: new Date(now.getTime() - BREAKING_LIMITS.noticeHours * HOUR) },
 				...published(now),
 			},
 			orderBy: { detectedAt: 'desc' },
@@ -288,7 +322,7 @@ export class BreakingService {
 	}
 }
 
-/** 지난 속보 한 번에 보이는 수 (하루 최대 3건이라 몇 주치) */
+/** 지난 속보 한 번에 보이는 수 (하루에 몇 건 되지 않아 몇 주치) */
 const ARCHIVE_SIZE = 60;
 
 /** 나간 속보: 메일 보냄, 또는 취소할 시간이 지난 발송 예정 (메일 회차가 돌기 전 잠깐) */
@@ -298,8 +332,9 @@ const noticeOf = (row: BreakingRow): BreakingNotice => {
 	const articles = articlesOf(row.articles);
 	return {
 		id: row.id,
-		headline: row.headline,
-		reason: row.reason,
+		// 예전에 남은 것도 같은 말투로 (판정 모델이 '~임' · '~입니다'를 섞어 썼다)
+		headline: cleanHeadline(row.headline),
+		reason: politeReason(row.reason),
 		articles,
 		detectedAt: row.detectedAt.toISOString(),
 		image: articles.find((a) => a.image)?.image ?? null,

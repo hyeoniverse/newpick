@@ -99,6 +99,22 @@ export class CrawlingRepository {
 			.exec();
 	}
 
+	/**
+	 * 속보가 이미 알려진 일인지 볼 때: 보도 시각이 [start, end)인 기사 제목 (최근 것부터 limit건).
+	 * 모은 시각으로도 한 번 더 걸러 오래된 기사를 다 읽지 않는다
+	 */
+	async findTitlesPublishedBetween(start: Date, end: Date, limit: number) {
+		return this.crawledNews
+			.find(
+				{ createdAt: { $gte: start }, publishedAt: { $gte: kstStamp(start), $lt: kstStamp(end) } },
+				{ title: 1, _id: 0 },
+			)
+			.sort({ createdAt: -1 })
+			.limit(limit)
+			.lean<Pick<CrawledNews, 'title'>[]>()
+			.exec();
+	}
+
 	// 가장 최근 크롤링 데이터 조회
 	async getLatestCrawledNews(): Promise<CrawledNews | null> {
 		return await this.crawledNews.findOne().sort({ createdAt: -1 });

@@ -5,7 +5,7 @@ import { MailService, type BuiltMail } from 'src/mail/mail.service';
 import { createUnsubscribeToken } from 'src/subscriber/unsubscribe-token';
 import { env } from 'src/config/env';
 import { errorMessage } from 'src/common/error-message';
-import { BREAKING_LIMITS, isNight } from './breaking';
+import { BREAKING_LIMITS, cleanHeadline, isNight, politeReason } from './breaking';
 import { renderBreakingMail, type BreakingMailInput } from './breaking-mail';
 
 const HOUR = 60 * 60 * 1000;
@@ -17,7 +17,7 @@ type AlertRow = Omit<BreakingMailInput, 'articles'> & { articles: unknown };
  * 속보 메일 보내기 (속보 뉴스레터 2단계). 1분마다(SchedulerService) 돈다:
  * - 보낼 시각이 된 '발송 예정'을 '메일 보냄'으로 바꾸고(먼저 바꿔 두 번 보내지 않게) 구독자에게 보낸다.
  *   받는 사람: 구독 중 · 속보 메일 켜짐. 밤(22시~7시)에는 '밤에도 바로 받기'를 켠 사람만, 나머지는 아침으로 미룬다(nightPending)
- * - 밤이 아니면 미뤄 둔 속보를 '밤에도 바로 받기'를 끈 사람에게 보낸다 (아침 7시 첫 회차. 서버가 그때 멈춰 있었어도 다음 회차에)
+ * - 밤이 아니면 미뤄 둔 속보를 '밤에도 바로 받기'를 끈 사람에게 보낸다 (아침 7시 첫 회차. 서버가 그때 멈춰 있었어도 다음 회차에, 감지한 지 morningHours 안이면)
  * - 너무 늦었으면(staleHours · morningHours) 메일은 보내지 않는다 (홈 · 사이트에는 그대로 보인다)
  */
 @Injectable()
@@ -114,8 +114,8 @@ export class BreakingSendService {
 		}
 		const input: BreakingMailInput = {
 			id: alert.id,
-			headline: alert.headline,
-			reason: alert.reason,
+			headline: cleanHeadline(alert.headline),
+			reason: politeReason(alert.reason),
 			articles: Array.isArray(alert.articles) ? (alert.articles as BreakingArticle[]) : [],
 			detectedAt: alert.detectedAt,
 		};

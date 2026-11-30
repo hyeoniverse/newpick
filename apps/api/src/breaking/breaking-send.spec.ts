@@ -71,7 +71,7 @@ describe('속보 메일 보내기', () => {
 		expect(prisma.subscriber.findMany.mock.calls[0][0].where.user).toEqual({ breakingMail: true, breakingNight: true });
 	});
 
-	it('아침(밤이 아닐 때): 미뤄 둔 속보를 밤에 받지 않기로 한 사람에게 보내고 차례를 지운다', async () => {
+	it(`아침(밤이 아닐 때): 미뤄 둔 속보를 밤에 받지 않기로 한 사람에게 보내고 차례를 지운다 (감지한 지 ${BREAKING_LIMITS.morningHours}시간 안일 때만)`, async () => {
 		const pending = alertRow({ status: 'sent', nightPending: true, detectedAt: kst(1, 0) });
 		const { service, prisma, mail } = setup({ pending: [pending] });
 		await service.tick(kst(7, 0));

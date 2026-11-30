@@ -62,7 +62,7 @@ export function renderBreakingMail(
 
 	const footerLink = (text: string, href: string) =>
 		`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" style="color:${C.muted};text-decoration:underline;">${esc(text)}</a>`;
-	const footer = `<tr><td style="padding:8px 24px 0;font-size:12px;line-height:1.8;color:${C.muted};text-align:center;">큰 사건이 생기면 바로 알려 드리는 뉴픽 속보입니다. 하루 최대 3건까지 보내 드립니다.<br>AI가 여러 언론사 기사를 모아 판단했습니다. 자세한 내용은 출처 기사를 함께 확인하세요.<br>${[
+	const footer = `<tr><td style="padding:8px 24px 0;font-size:12px;line-height:1.8;color:${C.muted};text-align:center;">큰 사건이 생기면 바로 알려 드리는 뉴픽 속보입니다.<br>AI가 여러 언론사 기사를 모아 판단했습니다. 자세한 내용은 출처 기사를 함께 확인하세요.<br>${[
 		footerLink('속보만 받지 않기', links.offUrl ?? settings),
 		footerLink('받는 시간 설정', settings),
 		footerLink('수신 거부', links.unsubscribeUrl ?? settings),
