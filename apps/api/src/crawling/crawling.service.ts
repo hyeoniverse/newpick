@@ -1,11 +1,10 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import type { PipelineStep } from '@newpick/shared';
 import { CrawlerService } from './crawler.service';
 import { CrawlingRepository } from './crawling.repository';
 import { CrawledNews } from './schema/crawling.schema';
 import { FindCategoryService } from 'src/category/find-category.service';
 import { errorMessage } from 'src/common/error-message';
-import { PipelineLiveService } from 'src/pipeline/pipeline-live.service';
-import { SECTION_CATEGORY } from 'src/pipeline/pipeline';
 
 /**
  * 분야 첫 화면에서 한 번에 가져오는 '최신 기사' 목록 수 (시간순, 헤드라인 아래).
@@ -33,15 +32,29 @@ export function sectionLinks(document: Document) {
 	});
 }
 
+/**
+ * 수집 진행을 알릴 곳 (홈 실시간 뉴스). SchedulerService가 PipelineLiveService에 이어 준다:
+ * 수집 모듈이 pipeline 모듈을 물면 서로 import하게 된다 (pipeline은 수집한 기사를 읽는다)
+ */
+export type CrawlProgress = {
+	step(key: 'fetch' | 'classify', patch: Partial<Omit<PipelineStep, 'key' | 'label'>>): void;
+	/** 분야(네이버 섹션 번호 '100' 등) 하나를 읽어 들어온 기사 */
+	arrive(items: CrawledNews[], section: string): void;
+};
+
 @Injectable()
 export class CrawlingService {
 	constructor(
 		private readonly crawlerService: CrawlerService,
 		private readonly crawlingRepository: CrawlingRepository,
 		private readonly findCategoryService: FindCategoryService,
-		/** 홈 실시간 뉴스에 진행을 알린다 (수집이 돌 때만 반영된다) */
-		@Optional() private readonly pipeline?: PipelineLiveService,
 	) {}
+
+	/** 홈 실시간 뉴스에 진행을 알릴 곳 (수집이 돌 때만 반영된다) */
+	private progress?: CrawlProgress;
+	setProgress(progress: CrawlProgress) {
+		this.progress = progress;
+	}
 
 	private readonly logger = new Logger(CrawlingService.name);
 
@@ -56,15 +69,14 @@ export class CrawlingService {
 
 	async crawling() {
 		const crawledData = await this.crawlingNews();
-		this.pipeline?.step('crawl', 'classify', { state: 'running', progress: [0, crawledData.length] });
+		this.progress?.step('classify', { state: 'running', progress: [0, crawledData.length] });
 		let classifiedCount = 0;
 		if (crawledData.length) {
 			// 카테고리 분류. 고르기에 실패한 기사만 빼고 저장한다
 			// (예전엔 한 건만 실패해도 Promise.all이 통째로 실패해 그 회차에 아무것도 저장되지 않았다. 뺀 기사는 다음 회차에 다시 모은다)
 			const classified: (CrawledNews | null)[] = await this.crawlerService.setQueue(
 				crawledData.map((data: CrawledNews) => async () => {
-					const tick = () =>
-						this.pipeline?.step('crawl', 'classify', { progress: [++classifiedCount, crawledData.length] });
+					const tick = () => this.progress?.step('classify', { progress: [++classifiedCount, crawledData.length] });
 					if (data.category.length) {
 						tick();
 						return data;
@@ -90,16 +102,16 @@ export class CrawlingService {
 			if (skipped) this.logger.warn(`분야를 고르지 못한 기사 ${skipped}건은 저장하지 않음 (다음 수집 때 다시)`);
 			const createdData = await this.crawlingRepository.createCrawledNews(checkNewsCategory);
 			this.logger.log(`Successfully created ${createdData.length} items`);
-			this.pipeline?.step('crawl', 'classify', { state: 'done', count: createdData.length });
+			this.progress?.step('classify', { state: 'done', count: createdData.length });
 			return createdData;
 		}
 		// 새 기사가 없었다
-		this.pipeline?.step('crawl', 'classify', { state: 'done', count: 0 });
+		this.progress?.step('classify', { state: 'done', count: 0 });
 	}
 
 	async crawlingNews(): Promise<CrawledNews[]> {
 		const crawlingResultData: CrawledNews[] = [];
-		this.pipeline?.step('crawl', 'fetch', { state: 'running', count: 0, progress: [0, this.links.length] });
+		this.progress?.step('fetch', { state: 'running', count: 0, progress: [0, this.links.length] });
 		try {
 			for (const [index, link] of this.links.entries()) {
 				// 섹션 페이지의 헤드라인 + 최신 기사 목록
@@ -118,13 +130,13 @@ export class CrawlingService {
 				const arrived = crawlingNewsDetail.filter((news) => news != null);
 				crawlingResultData.push(...arrived);
 				// 홈 실시간 뉴스: 분야 하나를 읽을 때마다 바로 보이게 (분야는 섹션으로, 저장 전)
-				this.pipeline?.arrive(arrived, SECTION_CATEGORY[link.split('/').pop() ?? ''] ?? '');
-				this.pipeline?.step('crawl', 'fetch', {
+				this.progress?.arrive(arrived, link.split('/').pop() ?? '');
+				this.progress?.step('fetch', {
 					count: crawlingResultData.length,
 					progress: [index + 1, this.links.length],
 				});
 			}
-			this.pipeline?.step('crawl', 'fetch', { state: 'done' });
+			this.progress?.step('fetch', { state: 'done' });
 			// 크롤링 결과 확인
 			this.logger.log(`Successfully crawled ${crawlingResultData.length} items`);
 			return crawlingResultData;

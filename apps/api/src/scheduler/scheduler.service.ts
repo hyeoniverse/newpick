@@ -8,6 +8,7 @@ import { CrawlingService } from 'src/crawling/crawling.service';
 import { BreakingService } from 'src/breaking/breaking.service';
 import { BreakingSendService } from 'src/breaking/breaking-send.service';
 import { PipelineLiveService } from 'src/pipeline/pipeline-live.service';
+import { SECTION_CATEGORY } from 'src/pipeline/pipeline';
 import { env } from 'src/config/env';
 import { JobRunsService } from './job-runs.service';
 import { MailJobService } from './mail-job.service';
@@ -73,6 +74,13 @@ export class SchedulerService implements OnApplicationBootstrap {
 		add(BREAKING_JOB_NAME, EVERY_MINUTE, () => this.breakingSend.tick());
 		this.logger.log(`예약 시간: ${JSON.stringify(schedule)} (${KST})`);
 		this.pipeline?.setNextTimes(() => ({ crawl: this.nextRun(CRAWL_JOB_NAME) }));
+		// 수집 진행 (분야를 읽을 때마다 · 분야 나누기)을 홈 실시간 뉴스로. 들어오는 기사의 분야는 섹션으로 (분야 고르기 전)
+		const pipeline = this.pipeline;
+		if (pipeline)
+			this.crawlingService.setProgress({
+				step: (key, patch) => pipeline.step('crawl', key, patch),
+				arrive: (items, section) => pipeline.arrive(items, SECTION_CATEGORY[section] ?? ''),
+			});
 		// 부팅을 막지 않게 뒤에서 (배포 상태 확인이 기다린다)
 		if (this.autoRun)
 			void this.catchUp(schedule).catch((error) =>
