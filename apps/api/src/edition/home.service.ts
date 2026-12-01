@@ -135,7 +135,7 @@ export class HomeService {
 		const ids = [...new Set(chains.flat().map((s) => s.newsletterId))];
 		const newsletters = await this.prisma.newsletter.findMany({
 			where: { id: { in: ids } },
-			select: { id: true, createdAt: true, contentAsHTML: true, category: { select: { name: true } } },
+			select: { id: true, createdAt: true, contentAsHTML: true, keywords: true, category: { select: { name: true } } },
 		});
 		const byId = new Map(
 			newsletters.map((n) => [
@@ -144,6 +144,7 @@ export class HomeService {
 					date: toKstDate(n.createdAt),
 					category: n.category.name,
 					stories: allStories(parseNewsletterHtml(n.contentAsHTML)),
+					keywords: Array.isArray(n.keywords) ? (n.keywords as string[]) : [],
 				},
 			]),
 		);
@@ -164,7 +165,12 @@ export class HomeService {
 			});
 			if (full.some((step) => !step)) continue;
 			roots.add(root);
-			result.push({ steps: full as HomeContinuing['steps'] });
+			const sources = steps.map((step) => {
+				const newsletter = byId.get(step.newsletterId)!;
+				const story = newsletter.stories[step.storyIndex - 1];
+				return { tags: story.tags ?? [], keywords: newsletter.keywords, heading: story.heading };
+			});
+			result.push({ topic: topicOf(sources), steps: full as HomeContinuing['steps'] });
 			if (result.length >= LIMITS.continuing) break;
 		}
 		return result;
@@ -309,4 +315,46 @@ export class HomeService {
 				scraps: r._count._all,
 			}));
 	}
+}
+/** 소재 태그 수 */
+const TOPIC_TAGS = 2;
+
+/** 이어지는 이야기의 소식 하나에서 소재를 고를 거리: 소식 태그 · 그 뉴스레터 키워드 · 제목 */
+export type TopicSource = { tags: string[]; keywords: string[]; heading: string };
+
+/** 여러 목록에 나온 것을 나온 목록 수 순(같으면 뒤 목록, 곧 새 소식에 나온 것부터)으로. least: 적어도 몇 목록에 나와야 하는지 */
+function ranked(lists: string[][], least: number, score: (item: string) => number = () => 0) {
+	const seen = new Map<string, { n: number; last: number }>();
+	lists.forEach((list, i) => {
+		for (const item of new Set(list)) seen.set(item, { n: (seen.get(item)?.n ?? 0) + 1, last: i });
+	});
+	return [...seen.entries()]
+		.filter(([, s]) => s.n >= least)
+		.sort((a, b) => score(b[0]) - score(a[0]) || b[1].n - a[1].n || b[1].last - a[1].last)
+		.map(([item]) => item);
+}
+
+/**
+ * 이어지는 이야기의 소재 (무엇을 두고 모인 소식인지), 2개까지. 모델을 부르지 않는다:
+ * 1. 두 소식 이상에 함께 붙은 소식 태그
+ * 2. (소식 태그가 없는 예전 뉴스레터) 뉴스레터 키워드 가운데 이 사건의 소식 제목에 나오는 것 (나온 제목이 많은 것부터).
+ *    키워드는 뉴스레터 전체 것이라 제목에 없는 것은 다른 소식 이야기일 수 있어 뺀다
+ * 3. 태그가 있는 가장 새 소식의 첫 태그 하나
+ * 모두 없으면 빈 목록
+ */
+export function topicOf(steps: TopicSource[]): string[] {
+	const shared = ranked(
+		steps.map((s) => s.tags),
+		2,
+	);
+	if (shared.length) return shared.slice(0, TOPIC_TAGS);
+	const inHeadings = (keyword: string) => steps.filter((s) => s.heading.includes(keyword)).length;
+	const fromKeywords = ranked(
+		steps.map((s) => s.keywords.filter((k) => inHeadings(k) > 0)),
+		1,
+		inHeadings,
+	);
+	if (fromKeywords.length) return fromKeywords.slice(0, TOPIC_TAGS);
+	const latest = [...steps].reverse().find((s) => s.tags.length)?.tags[0];
+	return latest ? [latest] : [];
 }
