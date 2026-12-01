@@ -30,7 +30,7 @@ describe('수집하는 모습 (파이프라인)', () => {
 		expect(flowSeconds(true)).toBeLessThan(flowSeconds(false));
 	});
 
-	it('1 수집(새 기사 수) → 2 분류(6개 분야 이름 · 수) → 3 뉴스(여러 곳이 다룬 사건 4개까지, 언론사 수만큼 점 · n곳)', () => {
+	it('1 수집(새 기사 수) → 2 분류(6개 분야 이름 · 수) → 3 뉴스(여러 곳이 다룬 사건 5개까지, 카드 · n곳 배지)', () => {
 		const counts = [15, 27, 20, 17, 26, 15];
 		const { container } = render(
 			<PipelineViz
@@ -43,10 +43,14 @@ describe('수집하는 모습 (파이프라인)', () => {
 		expect([...svg.querySelectorAll('[data-section]')].map((g) => g.textContent)).toEqual(
 			SECTIONS.map((name, i) => `${name}${counts[i]}`),
 		);
-		expect([...svg.querySelectorAll('[data-stage]')].map((g) => g.textContent)).toEqual(['1수집', '2분류', '3뉴스']);
-		expect(svg.querySelector('[data-source]')?.textContent).toBe('네이버 뉴스새 기사 120건');
+		expect([...svg.querySelectorAll('[data-stage]')].map((g) => g.textContent)).toEqual([
+			'1수집',
+			'2분류6개 분야',
+			'3뉴스사건 5개',
+		]);
+		expect(svg.querySelector('[data-source]')?.textContent).toBe('네이버 뉴스120건이번에 모은 새 기사');
 		const events = [...svg.querySelectorAll('[data-event]')];
-		expect(events.map((g) => g.getAttribute('data-event'))).toEqual(['a', 'b', 'c', 'd']);
+		expect(events.map((g) => g.getAttribute('data-event'))).toEqual(['a', 'b', 'c', 'd', 'e']);
 		expect(events[0].textContent).toContain('6곳');
 		expect(events[0].textContent).toContain('…');
 		// 경제(27)는 점 5개, 정치(15)는 3개

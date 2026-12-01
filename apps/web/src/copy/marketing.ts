@@ -29,7 +29,12 @@ export const HOME = {
 		note: '매시 네이버 뉴스에서 기사를 모아 같은 사건끼리 묶어요.',
 		noteCrawling: '지금 네이버 뉴스에서 기사를 모으고 있어요.',
 		outlets: (n: number) => `${n}곳`,
-		newArticles: (n: number) => `새 기사 ${n.toLocaleString()}건`,
+		/** 그림 1 수집 상자: 큰 수 뒤 단위 · 아래 한 줄 */
+		unit: '건',
+		newArticles: '이번에 모은 새 기사',
+		/** 단계 이름 옆 한 줄 */
+		sectionCount: (n: number) => `${n}개 분야`,
+		eventCount: (n: number) => `사건 ${n}개`,
 		/** 오른쪽 숫자 둘: 이름 · 값 */
 		stat: {
 			today: '오늘 모은 기사',

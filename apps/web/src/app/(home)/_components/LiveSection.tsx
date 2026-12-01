@@ -104,8 +104,8 @@ export function sectionCounts(live: PipelineLive) {
  * 홈 실시간 뉴스 (체험하기 바로 아래): 수집 → 분류 → 뉴스를 파이프라인 그림으로 (LiveViz, 마지막 또는 지금 도는 수집의 실제 숫자).
  * 뉴스레터는 아침 한 번이라 그사이 이슈를 메운다. 바탕 없이 칸 너비를 다 쓴다.
  * - 왼쪽: LIVE(빨간 점에서 물결) · 큰 제목 · 한 줄 설명 (홈의 다른 칸 제목과 같은 짜임)
- * - 오른쪽: 둥근 진행(수집 중이면 진행, 아니면 다음 수집까지 지난 만큼)과 숫자 둘 (bandStatus)
- * - 그림의 사건 제목을 누르면 원문. 아직 기사가 없으면 그리지 않는다
+ * - 오른쪽: 둥근 진행(수집 중이면 진행, 아니면 다음 수집까지 지난 만큼. 예약이 꺼져 있으면 없음)과 숫자 둘 (bandStatus)
+ * - 그림의 사건을 누르면 원문. 아직 기사가 없으면 그리지 않는다
  */
 export default function LiveSection() {
 	const { data } = useQuery({
@@ -126,8 +126,9 @@ export default function LiveSection() {
 	const { stats, progress } = bandStatus(data, now);
 
 	return (
+		// -mx-4 px-4 · -mt-3 pt-3: 펼쳐지며 나타날 때(InOut unroll) 칸 밖을 잘라 내므로, 칸을 넓혀 LIVE 점의 물결이 잘리지 않게 (안의 자리는 그대로)
 		<section
-			className="mb-40 flex flex-col gap-8 mobile:mb-24 mobile:gap-6"
+			className="-mx-4 -mt-3 mb-40 flex flex-col gap-8 px-4 pt-3 mobile:mb-24 mobile:gap-6"
 			data-track-section="home-live"
 			aria-label={COPY.title}
 			aria-busy={running}
@@ -149,7 +150,7 @@ export default function LiveSection() {
 				</div>
 				{/* 오른쪽: 둥근 진행 + 숫자 둘 (바뀌면 읽어 준다) */}
 				<div className="flex items-center gap-5" aria-live="polite">
-					<Ring progress={progress} running={running} />
+					{(running || data.next.crawl) && <Ring progress={progress} running={running} />}
 					{stats.map((stat, i) => (
 						<div key={stat.label} className={cx('flex flex-col', i > 0 && 'border-l border-solid border-border pl-5')}>
 							<span className="text-[0.75rem] text-sub-text">{stat.label}</span>
