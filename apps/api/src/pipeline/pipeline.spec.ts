@@ -96,11 +96,11 @@ describe('PipelineLiveService', () => {
 	});
 
 	it('시간별 수는 센 뒤 시간이 넘어가면 넘어간 만큼 앞을 버리고 뒤를 비운다', () => {
-		const counted = Array.from({ length: 24 }, (_, i) => i + 1);
+		const counted = Array.from({ length: 24 }, (_, i) => ({ 정치: i + 1 }));
 		const at = Date.parse('2026-11-24T01:50:00Z');
 		expect(hoursFrom(counted, at, at + 5 * 60_000)).toEqual(counted);
-		expect(hoursFrom(counted, at, at + 15 * 60_000)).toEqual([...counted.slice(1), 0]);
-		expect(hoursFrom([], at, at)).toEqual(Array.from({ length: 24 }, () => 0));
+		expect(hoursFrom(counted, at, at + 15 * 60_000)).toEqual([...counted.slice(1), {}]);
+		expect(hoursFrom([], at, at)).toEqual(Array.from({ length: 24 }, () => ({})));
 	});
 
 	it('실시간 사건: 수집 중 들어온 기사가 저장된 기사와 함께 묶이고, 임베딩은 기사마다 한 번만 계산한다 (본문은 내보내지 않음)', async () => {
@@ -109,13 +109,14 @@ describe('PipelineLiveService', () => {
 		};
 		const crawled = {
 			countBetween: jest.fn().mockResolvedValue(40),
-			// 지금 시간 칸 5건, 두 시간 전 칸 7건, 24시간 밖은 버림
+			// 지금 시간 칸 정치 5건, 두 시간 전 칸 경제 7건 · 분야 없음 2건, 24시간 밖은 버림
 			countByHour: jest.fn(async () => {
 				const hour = Date.now() - (Date.now() % 3_600_000);
 				return [
-					{ _id: hour, count: 5 },
-					{ _id: hour - 2 * 3_600_000, count: 7 },
-					{ _id: hour - 30 * 3_600_000, count: 9 },
+					{ _id: { hour, category: '정치' }, count: 5 },
+					{ _id: { hour: hour - 2 * 3_600_000, category: '경제' }, count: 7 },
+					{ _id: { hour: hour - 2 * 3_600_000, category: null }, count: 2 },
+					{ _id: { hour: hour - 30 * 3_600_000, category: '정치' }, count: 9 },
 				];
 			}),
 			findRecentForFeed: jest.fn().mockResolvedValue([
@@ -148,10 +149,10 @@ describe('PipelineLiveService', () => {
 		const { events, today, hourly } = await service.live();
 		// 오늘 저장한 40건 + 아직 저장 전인 1건
 		expect(today).toBe(41);
-		// 시간별: 24칸, 지금 칸은 저장한 5건 + 저장 전 1건
+		// 시간별 · 분야별: 24칸, 지금 칸은 저장한 정치 5건 + 저장 전 정치 1건
 		expect(hourly).toHaveLength(24);
-		expect(hourly.slice(-3)).toEqual([7, 0, 6]);
-		expect(hourly.reduce((a, b) => a + b, 0)).toBe(13);
+		expect(hourly.slice(-3)).toEqual([{ 경제: 7, 기타: 2 }, {}, { 정치: 6 }]);
+		expect(hourly.slice(0, -3).every((hour) => !Object.keys(hour).length)).toBe(true);
 		// 수집 중에는 방금 들어온 기사 (본문 없이)
 		expect((await service.live()).arrivals).toEqual([
 			{

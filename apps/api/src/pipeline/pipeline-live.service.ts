@@ -14,13 +14,17 @@ export type PipelineArticle = { category?: string[] };
 const KINDS: PipelineKind[] = ['crawl'];
 const HOUR_MS = 60 * 60 * 1000;
 const hourStart = (ms: number) => ms - (ms % HOUR_MS);
+type Hourly = PipelineLive['hourly'];
+const emptyHours = (length: number = PIPELINE_LIMITS.hours): Hourly => Array.from({ length }, () => ({}));
+/** 분야 이름이 없는 기사는 이 이름으로 센다 */
+const NO_CATEGORY = '기타';
 
 /** at 때 센 시간별 수를 now 기준으로: 그사이 시간이 넘어갔으면 넘어간 만큼 앞을 버리고 뒤에 빈 칸 (다시 셀 때까지) */
-export function hoursFrom(hourly: number[], at: number, now: number) {
+export function hoursFrom(hourly: Hourly, at: number, now: number): Hourly {
 	const length = PIPELINE_LIMITS.hours;
-	const shift = Math.max(0, Math.round((hourStart(now) - hourStart(at)) / HOUR_MS));
-	const base = hourly.length === length ? hourly : Array.from({ length }, () => 0);
-	return [...base.slice(Math.min(shift, length)), ...Array.from({ length: Math.min(shift, length) }, () => 0)];
+	const shift = Math.min(length, Math.max(0, Math.round((hourStart(now) - hourStart(at)) / HOUR_MS)));
+	const base = hourly.length === length ? hourly : emptyHours();
+	return [...base.slice(shift), ...emptyHours(shift)].map((hour) => ({ ...hour }));
 }
 
 /**
@@ -38,7 +42,7 @@ export class PipelineLiveService {
 	/** 이번 수집에서 들어온 기사 (저장 전, 새것이 뒤) */
 	private incoming: FeedSource[] = [];
 	/** 만들어 둔 사건 목록과 만든 때 */
-	private events: { at: number; list: PipelineEvent[]; today: number; hourly: number[] } | null = null;
+	private events: { at: number; list: PipelineEvent[]; today: number; hourly: Hourly } | null = null;
 	/** 지금 만드는 중이면 그 작업 (한 번에 하나만) */
 	private building: Promise<void> | null = null;
 	/** 만드는 동안 다시 만들 일이 생겼다 (분야를 하나 더 읽음 등) */
@@ -164,7 +168,11 @@ export class PipelineLiveService {
 		if (!this.events) await this.rebuild();
 		else if (Date.now() - this.events.at > PIPELINE_LIMITS.feedCacheMs) void this.rebuild();
 		const hourly = hoursFrom(this.events?.hourly ?? [], this.events?.at ?? Date.now(), Date.now());
-		hourly[hourly.length - 1] += this.incoming.length;
+		const current = hourly[hourly.length - 1];
+		for (const item of this.incoming) {
+			const name = item.category || NO_CATEGORY;
+			current[name] = (current[name] ?? 0) + 1;
+		}
 		return { events: this.events?.list ?? [], today: (this.events?.today ?? 0) + this.incoming.length, hourly };
 	}
 
@@ -208,15 +216,16 @@ export class PipelineLiveService {
 		}
 	}
 
-	/** 최근 24시간, 한 시간 칸마다 모은 기사 수 (오래된 것부터, 마지막이 now가 든 칸). 못 세면 모두 0 */
+	/** 최근 24시간, 한 시간 칸 · 분야마다 모은 기사 수 (오래된 것부터, 마지막이 now가 든 칸). 못 세면 모두 0 */
 	private async countHourly(now: number) {
 		const first = hourStart(now) - (PIPELINE_LIMITS.hours - 1) * HOUR_MS;
-		const hourly = Array.from({ length: PIPELINE_LIMITS.hours }, () => 0);
+		const hourly = emptyHours();
 		if (!this.crawled) return hourly;
 		try {
 			for (const { _id, count } of await this.crawled.countByHour(new Date(first))) {
-				const i = Math.round((_id - first) / HOUR_MS);
-				if (i >= 0 && i < hourly.length) hourly[i] = count;
+				const i = Math.round((_id.hour - first) / HOUR_MS);
+				const name = _id.category || NO_CATEGORY;
+				if (i >= 0 && i < hourly.length) hourly[i][name] = (hourly[i][name] ?? 0) + count;
 			}
 		} catch {
 			// 못 세면 비운 채로

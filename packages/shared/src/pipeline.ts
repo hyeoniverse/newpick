@@ -64,8 +64,8 @@ export interface PipelineLive {
   events: PipelineEvent[];
   /** 오늘(KST) 모은 기사 수 (수집 중이면 아직 저장 전인 것도 더한다) */
   today: number;
-  /** 최근 24시간, 한 시간마다 모은 기사 수 (오래된 것부터, 마지막이 지금이 든 시간. 수집 중이면 아직 저장 전인 것도 더한다) */
-  hourly: number[];
+  /** 최근 24시간, 한 시간마다 모은 기사 수를 분야별로 ({ 정치: 12, … }, 오래된 것부터, 마지막이 지금이 든 시간. 수집 중이면 아직 저장 전인 것도 더한다) */
+  hourly: Record<string, number>[];
   /** 수집이 도는 동안 이번에 들어온 기사 (새것부터, 저장 전). 수집 중이 아니면 빈 목록 */
   arrivals: (PipelineArticle & { category: string })[];
   /** 마지막(또는 지금 도는) 수집. 아직 한 번도 돌지 않았으면 null */

@@ -200,12 +200,17 @@ export class CrawlingRepository {
 	}
 
 	/** 기간 [start, end] 동안 수집한 기사 수 (#21 관리자 대시보드) */
-	/** since부터 모은(createdAt) 기사 수를 한 시간 칸마다: [칸 시작(ms), 수] */
-	async countByHour(since: Date): Promise<{ _id: number; count: number }[]> {
+	/** since부터 모은(createdAt) 기사 수를 한 시간 칸 · 분야(마지막 분야)마다 */
+	async countByHour(since: Date): Promise<{ _id: { hour: number; category: string | null }; count: number }[]> {
 		const ms = { $toLong: '$createdAt' };
-		return this.crawledNews.aggregate<{ _id: number; count: number }>([
+		return this.crawledNews.aggregate<{ _id: { hour: number; category: string | null }; count: number }>([
 			{ $match: { createdAt: { $gte: since } } },
-			{ $group: { _id: { $subtract: [ms, { $mod: [ms, HOUR_MS] }] }, count: { $sum: 1 } } },
+			{
+				$group: {
+					_id: { hour: { $subtract: [ms, { $mod: [ms, HOUR_MS] }] }, category: { $arrayElemAt: ['$category', -1] } },
+					count: { $sum: 1 },
+				},
+			},
 		]);
 	}
 

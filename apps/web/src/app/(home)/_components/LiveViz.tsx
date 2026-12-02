@@ -19,8 +19,8 @@ export type PipelineVizProps = {
 	running: boolean;
 	/** 'n분 전'을 셀 기준 (ms) */
 	now: number;
-	/** 최근 24시간, 한 시간마다 모은 기사 수 (오래된 것부터, 마지막이 지금이 든 시간) */
-	hourly: number[];
+	/** 최근 24시간, 한 시간마다 모은 기사 수를 분야별로 (오래된 것부터, 마지막이 지금이 든 시간) */
+	hourly: Record<string, number>[];
 };
 
 /** 점 하나가 선을 다 지나는 시간 (초): 수집 중에는 빠르게 */
@@ -312,12 +312,20 @@ export const tickerItems = (events: PipelineEvent[], n = TICKER) => articlesOf(e
 
 /**
  * 수집 흐름: 한 시간 칸(정시에 맞춤) BUCKETS개, 오래된 것부터 (마지막이 지금이 든 시간).
- * 칸마다 시작 시각(ms)과 그 시간에 모은 기사 수 (API가 센 것. 모자라면 앞을 0으로)
+ * 칸마다 시작 시각(ms), 분야별 수(SECTIONS 순서, 그 밖의 분야는 맨 끝 하나로)와 합 (API가 센 것. 모자라면 앞을 빈 칸으로)
  */
-export function activity(hourly: number[], now: number) {
+export function activity(hourly: Record<string, number>[], now: number) {
 	const current = now - (now % HOUR_MS);
-	const counts = [...Array.from({ length: Math.max(0, BUCKETS - hourly.length) }, () => 0), ...hourly.slice(-BUCKETS)];
-	return counts.map((count, b) => ({ start: current - (BUCKETS - 1 - b) * HOUR_MS, count }));
+	const hours = [
+		...Array.from({ length: Math.max(0, BUCKETS - hourly.length) }, () => ({})),
+		...hourly.slice(-BUCKETS),
+	];
+	return hours.map((hour: Record<string, number>, b) => {
+		const parts = SECTIONS.map((name) => hour[name] ?? 0);
+		const other = Object.entries(hour).reduce((sum, [name, n]) => (SECTIONS.includes(name) ? sum : sum + n), 0);
+		const all = [...parts, other];
+		return { start: current - (BUCKETS - 1 - b) * HOUR_MS, parts: all, count: all.reduce((a, n) => a + n, 0) };
+	});
 }
 
 /** 'HH:MM' (KST) */
@@ -387,11 +395,11 @@ function NowCard({ events, now }: { events: PipelineEvent[]; now: number }) {
 }
 
 /**
- * 수집 흐름 (최근 24시간): 한 시간 막대(= 수집 한 번)가 왼쪽(오래됨)에서 오른쪽(지금)으로. 지난 칸일수록 옅고,
- * 지금 칸은 빨강으로 깜빡이며 위에 건수 (이번 시간 수집 전이라 0건이면 바닥에 짧게).
+ * 수집 흐름 (최근 24시간): 한 시간 막대(= 수집 한 번)가 왼쪽(오래됨)에서 오른쪽(지금)으로. 막대는 분야 색을 아래부터
+ * 정치 · 경제 … 순으로 쌓는다(그 밖은 회색). 지금 칸은 깜빡이며 위에 빨간 건수 (이번 시간 수집 전이라 0건이면 바닥에 짧은 빨강).
  * 아래에 시각 눈금 (칸마다 눈금, 3시간마다 시각, 지금 칸 아래 '지금'), 그 아래 분야별 수 (마지막 수집)
  */
-function Activity({ hourly, now, counts }: { hourly: number[]; now: number; counts: number[] }) {
+function Activity({ hourly, now, counts }: { hourly: Record<string, number>[]; now: number; counts: number[] }) {
 	const bars = activity(hourly, now);
 	const max = Math.max(1, ...bars.map((bar) => bar.count));
 	const last = bars.length - 1;
@@ -416,11 +424,26 @@ function Activity({ hourly, now, counts }: { hourly: number[]; now: number; coun
 										{bar.count}
 									</span>
 								)}
-								{(bar.count > 0 || b === last) && (
+								{bar.count > 0 ? (
 									<span
-										className={cx('w-full rounded-t-xs', b === last ? 'np-live-blink bg-error' : 'bg-primary')}
-										style={{ height, opacity: b === last ? 1 : 0.18 + (0.62 * b) / last }}
-									/>
+										className={cx(
+											'flex w-full flex-col-reverse overflow-hidden rounded-t-xs',
+											b === last && 'np-live-blink',
+										)}
+										style={{ height }}
+									>
+										{bar.parts.map((n, i) =>
+											n ? (
+												<span
+													key={i}
+													className={cx('w-full', i === SECTIONS.length && 'bg-border')}
+													style={{ flexGrow: n, background: i < SECTIONS.length ? sectionColor(i) : undefined }}
+												/>
+											) : null,
+										)}
+									</span>
+								) : (
+									b === last && <span className="np-live-blink h-1 w-full rounded-t-xs bg-error" />
 								)}
 							</span>
 						);

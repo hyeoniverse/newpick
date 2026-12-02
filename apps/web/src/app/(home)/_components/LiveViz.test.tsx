@@ -88,15 +88,21 @@ describe('수집하는 모습 (파이프라인)', () => {
 		]);
 	});
 
-	it('휴대폰 수집 흐름: 정시에 맞춘 한 시간 칸 24개 (마지막이 지금이 든 시간), 칸마다 시작 시각 · API가 센 수. 모자라면 앞을 0으로', () => {
+	it('휴대폰 수집 흐름: 정시에 맞춘 한 시간 칸 24개 (마지막이 지금이 든 시간), 칸마다 시작 시각 · 분야별 수 · 합. 모자라면 앞을 빈 칸으로', () => {
 		const now = Date.parse('2026-12-02T03:04:00Z');
-		const hourly = Array.from({ length: 24 }, (_, i) => i);
+		const hourly = Array.from({ length: 24 }, (_, i) => ({ 정치: i, 경제: 1 }));
 		const bars = activity(hourly, now);
 		expect(bars).toHaveLength(BUCKETS);
 		expect(new Date(bars[BUCKETS - 1].start).toISOString()).toBe('2026-12-02T03:00:00.000Z');
 		expect(new Date(bars[0].start).toISOString()).toBe('2026-12-01T04:00:00.000Z');
-		expect(bars.map((bar) => bar.count)).toEqual(hourly);
-		expect(activity([5, 7], now).map((bar) => bar.count)).toEqual([...Array.from({ length: 22 }, () => 0), 5, 7]);
+		expect(bars.map((bar) => bar.count)).toEqual(hourly.map((_, i) => i + 1));
+		// 분야별(SECTIONS 순서, 그 밖은 맨 끝), 모자라면 앞을 빈 칸으로
+		const short = activity([{ 정치: 5 }, { IT: 2, 연예: 3 }], now);
+		expect(short.slice(-2).map((bar) => bar.parts)).toEqual([
+			[5, 0, 0, 0, 0, 0, 0],
+			[0, 0, 0, 0, 0, 2, 3],
+		]);
+		expect(short.slice(0, -2).every((bar) => bar.count === 0)).toBe(true);
 	});
 
 	it('휴대폰: NOW 카드(분야 · 언론사 · 언제 · 제목, 몇 번째인지)와 보도 흐름 막대 · 분야별 수, 사건 목록은 없다', () => {
@@ -109,7 +115,7 @@ describe('수집하는 모습 (파이프라인)', () => {
 				events={[fresh]}
 				running={false}
 				now={now}
-				hourly={Array.from({ length: 24 }, () => 3)}
+				hourly={Array.from({ length: 24 }, () => ({ 정치: 1, 세계: 2 }))}
 			/>,
 		);
 		const mobile = container.querySelector('[role="group"]')!;
