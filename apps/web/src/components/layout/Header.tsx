@@ -86,7 +86,8 @@ export default function Header() {
 		<header
 			className={cx(
 				'fixed left-0 z-(--np-z-header) m-0 w-full border-0 border-b border-solid border-border bg-background p-0 [transition:top_0.3s_ease,transform_0.3s_ease]',
-				isHeaderOpen ? 'top-0' : 'top-[-2.98rem]',
+				// 접힐 때는 자기 높이만큼 다 올린다 (예전 -2.98rem은 실제 높이 51px보다 작아 아래 3px가 남았다)
+				isHeaderOpen ? 'top-0' : 'top-0 -translate-y-full',
 			)}
 		>
 			<div className="header relative z-(--np-z-header) mx-auto flex w-full max-w-[1024px] flex-1 flex-row items-center justify-between gap-4 bg-background">

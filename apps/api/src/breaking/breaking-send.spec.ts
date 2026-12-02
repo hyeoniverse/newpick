@@ -71,7 +71,7 @@ describe('속보 메일 보내기', () => {
 		expect(prisma.subscriber.findMany.mock.calls[0][0].where.user).toEqual({ breakingMail: true, breakingNight: true });
 	});
 
-	it('아침(밤이 아닐 때): 미뤄 둔 속보를 밤에 받지 않기로 한 사람에게 보내고 차례를 지운다', async () => {
+	it(`아침(밤이 아닐 때): 미뤄 둔 속보를 밤에 받지 않기로 한 사람에게 보내고 차례를 지운다 (감지한 지 ${BREAKING_LIMITS.morningHours}시간 안일 때만)`, async () => {
 		const pending = alertRow({ status: 'sent', nightPending: true, detectedAt: kst(1, 0) });
 		const { service, prisma, mail } = setup({ pending: [pending] });
 		await service.tick(kst(7, 0));
@@ -84,6 +84,31 @@ describe('속보 메일 보내기', () => {
 			breakingNight: false,
 		});
 		expect(mail.sendBulkMail).toHaveBeenCalledTimes(1);
+	});
+
+	it('아침: 밤사이 속보가 여러 건이면 메일 한 통으로 모아 보내고, 받은 사람 수는 속보마다 더한다', async () => {
+		const night = (id: number, hour: number, headline: string) =>
+			alertRow({ id, status: 'sent', nightPending: true, detectedAt: kst(hour, 0), headline });
+		const { service, prisma, mail } = setup({
+			pending: [night(7, 1, '비상계엄 선포'), night(8, 3, '계엄 해제 요구안 가결')],
+		});
+		const built: { subject: string; html: string }[] = [];
+		mail.sendBulkMail.mockImplementation(async (subscribers: { userId: number }[], build: (s: never) => unknown) => {
+			subscribers.forEach((s) => built.push(build(s as never) as { subject: string; html: string }));
+			return { success: subscribers.length, failed: 0, skipped: 0, details: [] };
+		});
+		await service.tick(kst(7, 0));
+		expect(mail.sendBulkMail).toHaveBeenCalledTimes(1);
+		expect(built[0].subject).toBe('[속보] 지난밤 속보 2건: 비상계엄 선포 외 1건');
+		expect(built[0].html).toContain('지난밤 속보 2건');
+		// 먼저 감지한 것부터
+		expect(built[0].html.indexOf('비상계엄 선포')).toBeLessThan(built[0].html.indexOf('계엄 해제 요구안 가결'));
+		expect(built[0].html).toContain('/breaking/7?');
+		expect(built[0].html).toContain('/breaking/8?');
+		expect(prisma.breakingAlert.update.mock.calls.map((c) => c[0])).toEqual([
+			{ where: { id: 7 }, data: { recipients: { increment: 2 } } },
+			{ where: { id: 8 }, data: { recipients: { increment: 2 } } },
+		]);
 	});
 
 	it('밤에는 미뤄 둔 속보를 보내지 않는다', async () => {

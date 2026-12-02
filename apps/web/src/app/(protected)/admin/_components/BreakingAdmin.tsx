@@ -100,7 +100,7 @@ export default function BreakingAdmin() {
 				<div className="flex flex-col gap-10">
 					<div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
 						<Text size="small" color="subText" className="max-w-[44rem]">
-							{COPY.lead(view.data.holdMinutes, view.data.dailyLimit)}
+							{COPY.lead(view.data.holdMinutes)}
 						</Text>
 						<label className="flex shrink-0 items-center gap-2 text-small font-semi-bold">
 							{COPY.auto}

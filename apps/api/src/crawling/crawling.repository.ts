@@ -102,6 +102,22 @@ export class CrawlingRepository {
 	}
 
 	/**
+	 * 속보가 이미 알려진 일인지 볼 때: 보도 시각이 [start, end)인 기사 제목 (최근 것부터 limit건).
+	 * 모은 시각으로도 한 번 더 걸러 오래된 기사를 다 읽지 않는다
+	 */
+	async findTitlesPublishedBetween(start: Date, end: Date, limit: number) {
+		return this.crawledNews
+			.find(
+				{ createdAt: { $gte: start }, publishedAt: { $gte: kstStamp(start), $lt: kstStamp(end) } },
+				{ title: 1, _id: 0 },
+			)
+			.sort({ createdAt: -1 })
+			.limit(limit)
+			.lean<Pick<CrawledNews, 'title'>[]>()
+			.exec();
+	}
+
+	/**
 	 * 홈 실시간 사건: since 뒤에 모은 기사 (새것부터). 제목 · 링크 · 언론사 · 분야 · 시각과, 사건 묶기 임베딩에 쓸 본문 앞부분만
 	 * (본문 전체 · 사진은 무거워 빼고, 본문은 내보내지도 않는다)
 	 */

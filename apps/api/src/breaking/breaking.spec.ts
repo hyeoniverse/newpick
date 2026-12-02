@@ -1,6 +1,7 @@
 import { AiUnavailable } from 'src/ai/ai.service';
-import { BREAKING_LIMITS, breakingPrompt, eventsFrom } from './breaking';
+import { BREAKING_LIMITS, breakingPrompt, cleanHeadline, eventsFrom, politeReason } from './breaking';
 import { BreakingService } from './breaking.service';
+import { kstStamp } from 'src/common/kst';
 
 const article = (n: number, title = `기사 ${n}`) => ({
 	title,
@@ -9,8 +10,17 @@ const article = (n: number, title = `기사 ${n}`) => ({
 	category: '정치',
 });
 
+// 아래 판정 · 저장 테스트는 언론사 수 기준을 끄고 본다 (기준은 '여러 언론사가 다룬 사건만'에서 따로)
+const anyOutlets = () => {
+	let restore: jest.ReplaceProperty<number>;
+	beforeEach(() => (restore = jest.replaceProperty(BREAKING_LIMITS, 'minOutlets', 1)));
+	afterEach(() => restore.restore());
+};
+
 describe('속보 판정 규칙', () => {
 	const articles = [article(1, '대통령 비상계엄 선포'), article(2, '계엄군 국회 진입'), article(3, '프로야구 결과')];
+
+	anyOutlets();
 
 	it(`${BREAKING_LIMITS.minScore}점 이상만, 기사 번호는 실제 기사로 (없는 번호 · 중복은 빼고), 점수 높은 순`, () => {
 		const events = eventsFrom(
@@ -40,9 +50,65 @@ describe('속보 판정 규칙', () => {
 	});
 });
 
+describe('속보 말투: 한 줄은 신문 제목, 이유는 ~합니다', () => {
+	it("이유: '~임 · ~함 · ~했다 · ~있음'으로 끝난 문장을 '~입니다 · ~합니다'로 (이미 맞는 문장은 그대로)", () => {
+		expect(politeReason('증시가 급변해 사이드카가 발동된 긴급한 상황임.')).toBe(
+			'증시가 급변해 사이드카가 발동된 긴급한 상황입니다.',
+		);
+		expect(politeReason('증시가 급락했다. 전 국민의 자산에 영향을 줌')).toBe(
+			'증시가 급락했습니다. 전 국민의 자산에 영향을 줍니다.',
+		);
+		expect(politeReason('대응 체계를 가동함. 피해가 있음.')).toBe('대응 체계를 가동합니다. 피해가 있습니다.');
+		expect(politeReason('인명 피해가 난 중대 사고입니다.')).toBe('인명 피해가 난 중대 사고입니다.');
+		// 모르는 끝맺음은 건드리지 않는다
+		expect(politeReason('물가가 크게 늘어난다')).toBe('물가가 크게 늘어난다.');
+	});
+
+	it('한 줄: 말머리 · 끝 마침표를 뺀다', () => {
+		expect(cleanHeadline('[속보]  코스피 매수 사이드카 발동.')).toBe('코스피 매수 사이드카 발동');
+		expect(cleanHeadline('대통령, 비상계엄 선포')).toBe('대통령, 비상계엄 선포');
+	});
+
+	it('프롬프트: 한 줄은 명사로 끝나는 신문 제목, 이유는 모든 문장을 ~합니다로', () => {
+		const prompt = breakingPrompt([article(1)]);
+		expect(prompt).toContain('명사로 끝내고');
+		expect(prompt).toContain("'~합니다 · ~입니다'로 끝냅니다");
+	});
+});
+
+describe('속보 기준: 자주 뜨지 않게', () => {
+	const articles = [article(1, '대통령 비상계엄 선포')];
+
+	it(`여러 언론사가 다룬 사건만: ${BREAKING_LIMITS.minOutlets}곳보다 적으면 점수가 높아도 뺀다`, () => {
+		const many = [article(1), article(2), article(3), article(4)].map((a, i) => ({
+			...a,
+			source: ['연합', 'KBS', 'KBS', 'MBC'][i],
+		}));
+		const judge = (items: number[]) =>
+			eventsFrom({ events: [{ score: 10, headline: '계엄', reason: '', items }] }, many);
+		// 연합 · KBS · KBS: 2곳
+		expect(judge([1, 2, 3])).toEqual([]);
+		// 연합 · KBS · MBC: 3곳
+		expect(judge([1, 2, 4])).toHaveLength(1);
+	});
+
+	it('프롬프트: [속보]라도 사이드카 · 압수수색 · 판결 · 파업 협상 · 지역 사고는 8 이하', () => {
+		const prompt = breakingPrompt(articles);
+		for (const word of ['사이드카', '압수수색', '판결 선고', '막판 협상', '흉기 난동', '군용기'])
+			expect(prompt).toContain(word);
+	});
+});
+
 describe('BreakingService', () => {
-	const news = (n: number, title: string, images: string[] = []) =>
-		({ ...article(n, title), category: ['정치'], images }) as never;
+	anyOutlets();
+	/** 기사 (보도 시각: minutesAgo분 전, KST) */
+	const news = (n: number, title: string, images: string[] = [], minutesAgo = 5) =>
+		({
+			...article(n, title),
+			category: ['정치'],
+			images,
+			publishedAt: kstStamp(new Date(Date.now() - minutesAgo * 60_000)),
+		}) as never;
 	const setup = (recent: { headline: string; articles: unknown }[] = []) => {
 		const prisma = {
 			breakingAlert: {
@@ -61,7 +127,15 @@ describe('BreakingService', () => {
 		};
 		const ai = { generate: jest.fn(), embed: jest.fn() };
 		const mail = { sendHtmlMail: jest.fn().mockResolvedValue({}) };
-		return { prisma, ai, mail, service: new BreakingService(prisma as never, ai as never, mail as never) };
+		// 앞서(1시간 전보다 먼저) 나온 기사 제목: 이미 알려진 일인지 볼 때
+		const crawled = { findTitlesPublishedBetween: jest.fn().mockResolvedValue([]) };
+		return {
+			prisma,
+			ai,
+			mail,
+			crawled,
+			service: new BreakingService(prisma as never, ai as never, mail as never, crawled as never),
+		};
 	};
 	const judged = (events: unknown[]) => ({ text: JSON.stringify({ events }) });
 
@@ -70,6 +144,55 @@ describe('BreakingService', () => {
 		expect(await service.detect([])).toBe(0);
 		expect(await service.detect(undefined)).toBe(0);
 		expect(ai.generate).not.toHaveBeenCalled();
+	});
+
+	it(`속보는 지금 일어난 일만: 보도한 지 ${BREAKING_LIMITS.freshMinutes}분이 넘은 기사는 판정에 보내지 않는다`, async () => {
+		const { ai, service } = setup();
+		ai.generate.mockResolvedValue(judged([]));
+		const late = BREAKING_LIMITS.freshMinutes + 5;
+		expect(await service.detect([news(1, '어제 일어난 일', [], late)])).toBe(0);
+		expect(ai.generate).not.toHaveBeenCalled();
+		await service.detect([news(1, '방금 일어난 일', [], 3), news(2, '지난 일 정리', [], late)]);
+		const prompt: string = ai.generate.mock.calls[0][0].prompt;
+		expect(prompt).toContain('[1] (정치) 방금 일어난 일');
+		expect(prompt).not.toContain('지난 일 정리');
+	});
+
+	it('사건이 알려진 지 1시간 안이어야: 앞서 나온 기사에 같은 소식이 있으면 빼고, 같은 사건의 새 국면은 남긴다', async () => {
+		const { prisma, ai, crawled, service } = setup();
+		crawled.findTitlesPublishedBetween.mockResolvedValue([
+			{ title: '삼성전자 4%, SK하이닉스 8% 넘게 오르며 코스피 매수 사이드카 발동' },
+			{ title: '대통령 비상계엄 선포' },
+		]);
+		ai.generate.mockResolvedValue(
+			judged([
+				{ score: 9, headline: '코스피 매수 사이드카', reason: '', items: [1] },
+				{ score: 10, headline: '국회, 계엄 해제 요구안 가결', reason: '', items: [2] },
+			]),
+		);
+		ai.embed.mockResolvedValue([
+			[1, 0],
+			[0, 1],
+		]);
+		await service.detect([news(1, '[속보] 코스피 매수 사이드카 발동'), news(2, '국회, 계엄 해제 요구안 가결')]);
+		expect(prisma.breakingAlert.createMany.mock.calls[0][0].data.map((d: { headline: string }) => d.headline)).toEqual([
+			'국회, 계엄 해제 요구안 가결',
+		]);
+		// 보도 시각이 [지금 − knownHours, 지금 − freshMinutes)인 기사
+		const [start, end] = crawled.findTitlesPublishedBetween.mock.calls[0] as [Date, Date];
+		expect(end.getTime() - start.getTime()).toBe(
+			BREAKING_LIMITS.knownHours * 60 * 60 * 1000 - BREAKING_LIMITS.freshMinutes * 60 * 1000,
+		);
+	});
+
+	it('이미 알린 속보를 판정 모델에 보여 준다: 같은 소식은 빼고, 같은 사건이라도 새로 일어난 일만', async () => {
+		const { ai, service } = setup([{ headline: '대통령, 비상계엄 선포', articles: [] }]);
+		ai.generate.mockResolvedValue(judged([]));
+		await service.detect([news(1, '국회, 계엄 해제 요구안 가결')]);
+		const prompt: string = ai.generate.mock.calls[0][0].prompt;
+		expect(prompt).toContain('이미 알린 속보');
+		expect(prompt).toContain('- 대통령, 비상계엄 선포');
+		expect(prompt).toContain('새로 일어난 일');
 	});
 
 	it(`기준을 넘는 사건은 ${BREAKING_LIMITS.holdMinutes}분 뒤 발송 예정으로 남긴다 (오픈 모델 먼저, Claude로 넘길 수 있게)`, async () => {
@@ -97,7 +220,7 @@ describe('BreakingService', () => {
 		expect(mail.sendHtmlMail).not.toHaveBeenCalled();
 	});
 
-	it(`자동 발송이 꺼져 있거나 오늘 상한(${BREAKING_LIMITS.dailyLimit}건)을 채웠으면 보류로 남긴다`, async () => {
+	it('자동 발송이 꺼져 있으면 보류로 남긴다. 하루 건수로는 막지 않는다', async () => {
 		const off = setup();
 		off.prisma.scheduleConfig.findUnique.mockResolvedValue({ breakingAuto: false });
 		off.ai.generate.mockResolvedValue(judged([{ score: 10, headline: '계엄', reason: '', items: [1] }]));
@@ -108,21 +231,21 @@ describe('BreakingService', () => {
 			sendAt: null,
 		});
 
-		const full = setup();
-		full.prisma.breakingAlert.count.mockResolvedValue(BREAKING_LIMITS.dailyLimit - 1);
-		full.ai.generate.mockResolvedValue(
+		const many = setup();
+		many.prisma.breakingAlert.count.mockResolvedValue(30);
+		many.ai.generate.mockResolvedValue(
 			judged([
 				{ score: 10, headline: '계엄', reason: '', items: [1] },
 				{ score: 9, headline: '휴교령', reason: '', items: [2] },
 			]),
 		);
-		full.ai.embed.mockResolvedValue([
+		many.ai.embed.mockResolvedValue([
 			[1, 0],
 			[0, 1],
 		]);
-		await full.service.detect([news(1, 'a'), news(2, 'b')]);
-		expect(full.prisma.breakingAlert.createMany.mock.calls[0][0].data.map((d: { status: string }) => d.status)).toEqual(
-			['scheduled', 'held'],
+		await many.service.detect([news(1, 'a'), news(2, 'b')]);
+		expect(many.prisma.breakingAlert.createMany.mock.calls[0][0].data.map((d: { status: string }) => d.status)).toEqual(
+			['scheduled', 'scheduled'],
 		);
 	});
 
@@ -176,7 +299,7 @@ describe('BreakingService', () => {
 		await expect(service.decide(4, 'cancel', 7)).rejects.toMatchObject({ code: 'NOT_FOUND' });
 	});
 
-	it(`홈 속보 띠: 나간 것(발송함 · 보낼 시각이 지난 발송 예정)만, ${BREAKING_LIMITS.noticeHours}시간 안, 없으면 null`, async () => {
+	it('홈 속보 띠: 나간 것(발송함 · 보낼 시각이 지난 발송 예정) 가운데 가장 최근 것, 오래돼도 (닫기는 사용자가), 없으면 null', async () => {
 		const { prisma, service } = setup();
 		prisma.breakingAlert.findFirst.mockResolvedValueOnce(null);
 		expect(await service.latestNotice()).toBeNull();
@@ -199,17 +322,17 @@ describe('BreakingService', () => {
 		});
 		const { where } = prisma.breakingAlert.findFirst.mock.calls[1][0];
 		expect(where.OR).toEqual([{ status: 'sent' }, { status: 'scheduled', sendAt: { lte: now } }]);
-		expect(where.detectedAt.gte).toEqual(new Date('2026-11-23T12:00:00Z'));
+		expect(where.detectedAt).toBeUndefined();
 	});
 
 	it('지난 속보: 나간 것만(메일 보냄 · 보낼 시각이 지난 발송 예정), 하나를 볼 때도 같은 조건이고 없으면 NOT_FOUND', async () => {
 		const { prisma, service } = setup();
 		const now = new Date('2026-11-24T12:00:00Z');
 		prisma.breakingAlert.findMany.mockResolvedValueOnce([
-			{ id: 3, headline: 'h', reason: 'r', articles: [], detectedAt: now },
+			{ id: 3, headline: 'h', reason: '큰 일입니다.', articles: [], detectedAt: now },
 		]);
 		expect(await service.archive(now)).toEqual([
-			{ id: 3, headline: 'h', reason: 'r', articles: [], detectedAt: now.toISOString(), image: null },
+			{ id: 3, headline: 'h', reason: '큰 일입니다.', articles: [], detectedAt: now.toISOString(), image: null },
 		]);
 		expect(prisma.breakingAlert.findMany.mock.calls[0][0].where.OR).toEqual([
 			{ status: 'sent' },

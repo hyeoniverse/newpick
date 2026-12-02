@@ -12,6 +12,11 @@ export const NAVIGATION: INavigation[] = [
 		title: '뉴스레터',
 		link: ROUTES.articles,
 	},
+	{
+		id: 2,
+		title: '속보',
+		link: ROUTES.breakingArchive,
+	},
 ];
 
 export const MYPAGE_NAVIGATION: INavigation[] = [

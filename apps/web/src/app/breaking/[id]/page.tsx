@@ -7,6 +7,7 @@ import { DEFAULT_OG_IMAGE } from '@/constants/site';
 import { fetchBreakingItem } from '@/api/edition';
 import { Articles, Label } from '@/components/common/Breaking';
 import Image from '@/components/common/Image';
+import { cx } from '@/styles/tw';
 import { kstDateTime } from '../time';
 
 const COPY = BREAKING.archive;
@@ -36,32 +37,44 @@ export default async function BreakingPage({ params }: Params) {
 	const item = await load((await params).id);
 	if (!item) notFound();
 	return (
-		<article className="mx-auto flex w-full max-w-[760px] flex-col gap-5 py-12 mobile:py-8">
-			<div className="flex items-center gap-3">
-				<Label />
-				<time dateTime={item.detectedAt} className="text-small text-sub-text">
-					{kstDateTime(item.detectedAt)}
-				</time>
+		<article className="flex w-full flex-col gap-8 py-12 mobile:py-8">
+			<div className="flex flex-col gap-4">
+				<div className="flex items-center gap-3">
+					<Label />
+					<time dateTime={item.detectedAt} className="text-small text-sub-text">
+						{kstDateTime(item.detectedAt)}
+					</time>
+				</div>
+				<h1 className="m-0 text-[2.5rem] leading-tight font-bold break-keep mobile:text-[1.625rem]">{item.headline}</h1>
+				{item.reason && <p className="m-0 text-large leading-relaxed break-keep text-sub-text">{item.reason}</p>}
 			</div>
-			<h1 className="m-0 text-[2.25rem] leading-tight font-bold break-keep mobile:text-[1.625rem]">{item.headline}</h1>
-			{item.reason && <p className="m-0 text-large leading-relaxed text-sub-text">{item.reason}</p>}
-			{item.image && (
-				<Image
-					src={item.image}
-					alt=""
-					ratio="wide"
-					sizes="(max-width: 767px) 100vw, 760px"
-					className="w-full rounded-surface"
-					priority
-				/>
-			)}
-			<section className="flex flex-col gap-2">
-				<h2 className="m-0 text-medium font-bold">{COPY.articles}</h2>
-				<Articles notice={item} />
-			</section>
-			<Link href={ROUTES.breakingArchive} className="w-fit font-semi-bold text-primary">
-				← {COPY.back}
-			</Link>
+			{/* PC: 왼쪽에 관련 기사, 오른쪽에 사진 (사진이 없으면 기사만 넓게). 휴대폰은 사진이 먼저 */}
+			<div
+				className={cx(
+					'grid gap-10 mobile:grid-cols-1 mobile:gap-6',
+					item.image && 'grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]',
+				)}
+			>
+				{item.image && (
+					<Image
+						src={item.image}
+						alt=""
+						ratio="wide"
+						sizes="(max-width: 767px) 100vw, 55vw"
+						className="order-2 w-full rounded-surface mobile:order-1"
+						priority
+					/>
+				)}
+				<div className="order-1 flex flex-col gap-6 mobile:order-2">
+					<section className="flex flex-col gap-2">
+						<h2 className="m-0 text-medium font-bold">{COPY.articles}</h2>
+						<Articles notice={item} />
+					</section>
+					<Link href={ROUTES.breakingArchive} className="w-fit font-semi-bold text-primary">
+						← {COPY.back}
+					</Link>
+				</div>
+			</div>
 		</article>
 	);
 }

@@ -33,7 +33,6 @@ vi.mock('@/api/admin', () => ({
 	fetchBreaking: () =>
 		Promise.resolve({
 			auto: true,
-			dailyLimit: 3,
 			holdMinutes: 5,
 			alerts: [
 				alert(4, 'scheduled', minutesFromNow(4), '대통령, 비상계엄 선포'),
