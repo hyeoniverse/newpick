@@ -39,6 +39,7 @@ const liveWith = (
 ): PipelineLive => ({
 	events,
 	today,
+	hourly: [],
 	arrivals,
 	crawl: run,
 	next: { crawl: null },

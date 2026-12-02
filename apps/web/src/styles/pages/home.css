@@ -519,6 +519,37 @@
 		transform: scale(3);
 	}
 }
+/* LiveViz.tsx 휴대폰: 자막의 새 기사가 아래에서 올라온다 */
+.np-live-tick {
+	animation: np-live-tick 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes np-live-tick {
+	from {
+		opacity: 0;
+		transform: translateY(100%);
+	}
+}
+/* LiveViz.tsx 휴대폰: NOW 카드 아래 선이 다음 기사까지 차오른다 */
+.np-live-progress {
+	animation: np-live-progress linear both;
+}
+@keyframes np-live-progress {
+	from {
+		width: 0;
+	}
+	to {
+		width: 100%;
+	}
+}
+/* LiveViz.tsx 휴대폰: 보도 흐름의 지금 막대가 깜빡인다 */
+.np-live-blink {
+	animation: np-live-blink 1.6s ease-in-out infinite;
+}
+@keyframes np-live-blink {
+	50% {
+		opacity: 0.45;
+	}
+}
 /*
  * LiveViz.tsx: 실시간 뉴스 그림의 분야 색 (정치 · 경제 · 사회 · 생활 · 세계 · IT 순). 이 칸에서만 쓴다.
  * 정치 파랑 · 경제 금색 · 사회 주홍 · 생활 초록 · 세계 청록 · IT 자주. 어두운 테마에서는 바탕에 묻히지 않게 밝게
@@ -544,6 +575,10 @@
 	.np-flow-dot,
 	.np-live-ripple {
 		display: none;
+	}
+	.np-live-tick,
+	.np-live-blink {
+		animation: none;
 	}
 }
 @media (prefers-reduced-motion: reduce) {

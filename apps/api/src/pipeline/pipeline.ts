@@ -6,6 +6,8 @@ export const PIPELINE_LIMITS = {
 	/** 실시간 사건: 읽어 올 최근 기사 수 · 이만큼 지난 기사는 빼기(시간) */
 	feedSource: 160,
 	feedHours: 24,
+	/** 홈 보도 흐름: 최근 몇 시간을 한 시간 칸으로 셀지 */
+	hours: 24,
 	/** 보여 줄 사건 수: 여러 곳이 다룬 사건 · 한 곳만 다룬 기사 */
 	events: 12,
 	singles: 12,

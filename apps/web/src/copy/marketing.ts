@@ -29,6 +29,13 @@ export const HOME = {
 		note: '매시 네이버 뉴스에서 기사를 모아 같은 사건끼리 묶어요.',
 		noteCrawling: '지금 네이버 뉴스에서 기사를 모으고 있어요.',
 		outlets: (n: number) => `${n}곳`,
+		/** 휴대폰 최신 기사 자막 앞 꼬리표 · 언제 */
+		ticker: 'NOW',
+		/** 휴대폰 보도 흐름 막대 위 */
+		activity: '최근 24시간 수집',
+		perBar: '막대 하나 1시간',
+		nowLabel: '지금',
+		ago: { now: '방금', minutes: (n: number) => `${n}분 전`, hours: (n: number) => `${n}시간 전` },
 		/** 그림 1 수집 상자: 큰 수 뒤 단위 · 아래 한 줄 */
 		unit: '건',
 		newArticles: '이번에 모은 새 기사',

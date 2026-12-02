@@ -1,7 +1,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PipelineEvent } from '@newpick/shared';
-import PipelineViz, { SECTIONS, dotsFor, flowSeconds } from './LiveViz';
+import PipelineViz, { BUCKETS, SECTIONS, activity, ago, dotsFor, flowSeconds, tickerItems } from './LiveViz';
 
 afterEach(cleanup);
 
@@ -37,6 +37,8 @@ describe('수집하는 모습 (파이프라인)', () => {
 				counts={counts}
 				events={[event('a', 6), event('b', 5), event('c', 3), event('d', 3), event('e', 2), event('one', 1)]}
 				running={false}
+				now={Date.now()}
+				hourly={[]}
 			/>,
 		);
 		const svg = desktop(container);
@@ -60,7 +62,69 @@ describe('수집하는 모습 (파이프라인)', () => {
 	});
 
 	it('수집 중이면 점이 빨리 흐른다', () => {
-		const { container } = render(<PipelineViz counts={[1, 1, 1, 1, 1, 1]} events={[]} running />);
+		const { container } = render(
+			<PipelineViz counts={[1, 1, 1, 1, 1, 1]} events={[]} running now={Date.now()} hourly={[]} />,
+		);
 		expect(container.querySelector('animateMotion')?.getAttribute('dur')).toBe(`${flowSeconds(true)}s`);
+	});
+
+	it('휴대폰: 시각은 방금 · n분 전 · n시간 전, 자막은 사건들의 기사를 새것부터 (같은 링크는 한 번)', () => {
+		const now = Date.parse('2026-12-02T03:00:00Z');
+		const at = (m: number) => new Date(now - m * 60_000).toISOString();
+		expect([ago(at(0), now), ago(at(12), now), ago(at(130), now)]).toEqual(['방금', '12분 전', '2시간 전']);
+		const e = (id: string, minutes: number[]): PipelineEvent => ({
+			id,
+			category: '경제',
+			at: at(minutes[0]),
+			outlets: minutes.length,
+			articles: minutes.map((m, k) => ({ link: `${id}-${k}`, title: `${id}${k}`, source: '연합', at: at(m) })),
+		});
+		const items = tickerItems([e('a', [5, 40]), e('b', [1, 20]), { ...e('a', [5]), id: 'dup' }]);
+		expect(items.map((i) => [i.link, i.category])).toEqual([
+			['b-0', '경제'],
+			['a-0', '경제'],
+			['b-1', '경제'],
+			['a-1', '경제'],
+		]);
+	});
+
+	it('휴대폰 수집 흐름: 정시에 맞춘 한 시간 칸 24개 (마지막이 지금이 든 시간), 칸마다 시작 시각 · API가 센 수. 모자라면 앞을 0으로', () => {
+		const now = Date.parse('2026-12-02T03:04:00Z');
+		const hourly = Array.from({ length: 24 }, (_, i) => i);
+		const bars = activity(hourly, now);
+		expect(bars).toHaveLength(BUCKETS);
+		expect(new Date(bars[BUCKETS - 1].start).toISOString()).toBe('2026-12-02T03:00:00.000Z');
+		expect(new Date(bars[0].start).toISOString()).toBe('2026-12-01T04:00:00.000Z');
+		expect(bars.map((bar) => bar.count)).toEqual(hourly);
+		expect(activity([5, 7], now).map((bar) => bar.count)).toEqual([...Array.from({ length: 22 }, () => 0), 5, 7]);
+	});
+
+	it('휴대폰: NOW 카드(분야 · 언론사 · 언제 · 제목, 몇 번째인지)와 보도 흐름 막대 · 분야별 수, 사건 목록은 없다', () => {
+		const now = Date.now();
+		const fresh = { ...event('new', 4), at: new Date(now - 5 * 60_000).toISOString() };
+		fresh.articles = [{ ...fresh.articles[0], at: fresh.at }];
+		const { container } = render(
+			<PipelineViz
+				counts={[1, 2, 3, 4, 5, 6]}
+				events={[fresh]}
+				running={false}
+				now={now}
+				hourly={Array.from({ length: 24 }, () => 3)}
+			/>,
+		);
+		const mobile = container.querySelector('[role="group"]')!;
+		expect(mobile.querySelector('[data-ticker]')?.textContent).toBe(
+			`NOW세계연합 · 5분 전1 / 1${fresh.articles[0].title}`,
+		);
+		expect(mobile.querySelectorAll('[data-bar]')).toHaveLength(BUCKETS);
+		// 시각 글자는 막대 칸의 경계에, 3시간 간격 (지금 칸에는 '지금')
+		const ticks = [...mobile.querySelectorAll('[data-tick]')].map((t) => t.getAttribute('data-tick')!);
+		expect(ticks.length).toBeGreaterThanOrEqual(6);
+		const minutes = ticks.map((t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3)));
+		expect(minutes.slice(1).map((m, i) => (m - minutes[i] + 1440) % 1440)).toEqual(ticks.slice(1).map(() => 180));
+		expect([...mobile.querySelectorAll('[data-section]')].map((li) => li.textContent)).toEqual(
+			SECTIONS.map((name, i) => `${name}${i + 1}`),
+		);
+		expect(mobile.querySelector('[data-event]')).toBeNull();
 	});
 });

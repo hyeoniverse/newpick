@@ -7,6 +7,8 @@ import { kstDayRange, kstStamp } from 'src/common/kst';
 import { AppException } from 'src/common/errors/app.exception';
 import { errorMessage } from 'src/common/error-message';
 
+const HOUR_MS = 60 * 60 * 1000;
+
 @Injectable()
 export class CrawlingRepository {
 	constructor(
@@ -198,6 +200,15 @@ export class CrawlingRepository {
 	}
 
 	/** 기간 [start, end] 동안 수집한 기사 수 (#21 관리자 대시보드) */
+	/** since부터 모은(createdAt) 기사 수를 한 시간 칸마다: [칸 시작(ms), 수] */
+	async countByHour(since: Date): Promise<{ _id: number; count: number }[]> {
+		const ms = { $toLong: '$createdAt' };
+		return this.crawledNews.aggregate<{ _id: number; count: number }>([
+			{ $match: { createdAt: { $gte: since } } },
+			{ $group: { _id: { $subtract: [ms, { $mod: [ms, HOUR_MS] }] }, count: { $sum: 1 } } },
+		]);
+	}
+
 	async countBetween(start: Date, end: Date): Promise<number> {
 		return this.crawledNews.countDocuments({
 			createdAt: { $gte: start, $lte: end },

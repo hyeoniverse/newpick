@@ -159,7 +159,13 @@ export default function LiveSection() {
 					))}
 				</div>
 			</div>
-			<PipelineViz counts={sectionCounts(data)} events={data.events} running={running} />
+			<PipelineViz
+				counts={sectionCounts(data)}
+				events={data.events}
+				running={running}
+				now={now}
+				hourly={data.hourly ?? []}
+			/>
 		</section>
 	);
 }
