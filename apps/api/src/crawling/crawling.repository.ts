@@ -7,6 +7,8 @@ import { kstDayRange, kstStamp } from 'src/common/kst';
 import { AppException } from 'src/common/errors/app.exception';
 import { errorMessage } from 'src/common/error-message';
 
+const HOUR_MS = 60 * 60 * 1000;
+
 @Injectable()
 export class CrawlingRepository {
 	constructor(
@@ -99,6 +101,40 @@ export class CrawlingRepository {
 			.exec();
 	}
 
+	/**
+	 * 홈 실시간 사건: since 뒤에 모은 기사 (새것부터). 제목 · 링크 · 언론사 · 분야 · 시각과, 사건 묶기 임베딩에 쓸 본문 앞부분만
+	 * (본문 전체 · 사진은 무거워 빼고, 본문은 내보내지도 않는다)
+	 */
+	async findRecentForFeed(limit: number, since?: Date) {
+		return this.crawledNews
+			.aggregate<{
+				title: string;
+				link: string;
+				source?: string;
+				category?: string[];
+				publishedAt?: string;
+				createdAt: Date;
+				lead?: string;
+			}>([
+				{ $match: since ? { createdAt: { $gte: since } } : {} },
+				{ $sort: { createdAt: -1 } },
+				{ $limit: limit },
+				{
+					$project: {
+						_id: 0,
+						title: 1,
+						link: 1,
+						source: 1,
+						category: 1,
+						publishedAt: 1,
+						createdAt: 1,
+						lead: { $substrCP: [{ $ifNull: ['$content', ''] }, 0, 300] },
+					},
+				},
+			])
+			.exec();
+	}
+
 	// 가장 최근 크롤링 데이터 조회
 	async getLatestCrawledNews(): Promise<CrawledNews | null> {
 		return await this.crawledNews.findOne().sort({ createdAt: -1 });
@@ -164,6 +200,20 @@ export class CrawlingRepository {
 	}
 
 	/** 기간 [start, end] 동안 수집한 기사 수 (#21 관리자 대시보드) */
+	/** since부터 모은(createdAt) 기사 수를 한 시간 칸 · 분야(마지막 분야)마다 */
+	async countByHour(since: Date): Promise<{ _id: { hour: number; category: string | null }; count: number }[]> {
+		const ms = { $toLong: '$createdAt' };
+		return this.crawledNews.aggregate<{ _id: { hour: number; category: string | null }; count: number }>([
+			{ $match: { createdAt: { $gte: since } } },
+			{
+				$group: {
+					_id: { hour: { $subtract: [ms, { $mod: [ms, HOUR_MS] }] }, category: { $arrayElemAt: ['$category', -1] } },
+					count: { $sum: 1 },
+				},
+			},
+		]);
+	}
+
 	async countBetween(start: Date, end: Date): Promise<number> {
 		return this.crawledNews.countDocuments({
 			createdAt: { $gte: start, $lte: end },

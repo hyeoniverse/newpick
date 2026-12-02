@@ -19,6 +19,41 @@ export const HOME = {
 		close: '속보 닫기',
 		articles: '관련 기사',
 	},
+	/** 홈 실시간 뉴스 (LiveSection, 체험하기 아래): 수집하는 모습을 파이프라인 그림으로 (사건 제목을 누르면 원문) */
+	live: {
+		title: '실시간 뉴스',
+		vizPipeline: '네이버 뉴스에서 모은 기사가 분야별로 나뉘고 같은 사건끼리 묶여 뉴스가 되는 그림',
+		vizSource: '네이버 뉴스',
+		stages: { collect: '수집', classify: '분류', news: '뉴스' },
+		/** 제목 아래 한 줄 */
+		note: '매시 네이버 뉴스에서 기사를 모아 같은 사건끼리 묶어요.',
+		noteCrawling: '지금 네이버 뉴스에서 기사를 모으고 있어요.',
+		outlets: (n: number) => `${n}곳`,
+		/** 휴대폰 최신 기사 자막 앞 꼬리표 · 언제 */
+		ticker: 'NOW',
+		/** 휴대폰 보도 흐름 막대 위 */
+		activity: '최근 24시간 수집',
+		perBar: '막대 하나 1시간',
+		nowLabel: '지금',
+		ago: { now: '방금', minutes: (n: number) => `${n}분 전`, hours: (n: number) => `${n}시간 전` },
+		/** 그림 1 수집 상자: 큰 수 뒤 단위 · 아래 한 줄 */
+		unit: '건',
+		newArticles: '이번에 모은 새 기사',
+		/** 단계 이름 옆 한 줄 */
+		sectionCount: (n: number) => `${n}개 분야`,
+		eventCount: (n: number) => `사건 ${n}개`,
+		/** 오른쪽 숫자 둘: 이름 · 값 */
+		stat: {
+			today: '오늘 모은 기사',
+			next: '다음 수집',
+			last: '마지막 수집',
+			progress: '수집 진행',
+			fresh: '이번에 들어온 기사',
+		},
+		count: (n: number) => `${n.toLocaleString()}건`,
+		minutesLater: (minutes: number) => `${minutes}분 뒤`,
+		sections: (done: number, total: number) => `${done}/${total} 분야`,
+	},
 	/** 홈 '나를 위한 소식' (로그인했을 때, PersonalSection) */
 	personal: {
 		eyebrow: 'FOR YOU',
@@ -38,7 +73,14 @@ export const HOME = {
 	/** 홈 '오늘' 칸 (TodaySections). 제목에 '오늘'을 넣지 않는다: 아침 발행 전에는 가장 최근 편집본이 어제 것이다 */
 	today: {
 		/** 칸 제목 위 작은 꼬리표 */
-		eyebrow: { lines: 'BRIEFING', trend: 'TRENDING', threads: 'CONNECTED', continuing: 'TIMELINE', popular: 'POPULAR' },
+		eyebrow: {
+			lines: 'BRIEFING',
+			trend: 'TRENDING',
+			threads: 'CONNECTED',
+			continuing: 'TIMELINE',
+			popular: 'POPULAR',
+			live: 'LIVE',
+		},
 		lines: '핵심 3줄',
 		/** 핵심 3줄이 어느 날 편집본에서 나왔는지 */
 		basis: (day: string) => `${day} 기준`,

@@ -13,6 +13,7 @@ import SubscribeSection from '@/app/(home)/_components/SubscribeSection';
 import TitleSection from '@/app/(home)/_components/TitleSection';
 import BreakingBand, { BreakingCard } from '@/components/common/Breaking';
 import PersonalSection from '@/app/(home)/_components/PersonalSection';
+import LiveSection from '@/app/(home)/_components/LiveSection';
 import {
 	ContinuingSection,
 	KeyLinesSection,
@@ -64,7 +65,7 @@ export default async function HomePage() {
 					<BreakingCard />
 					<hr />
 					{/*
-					  순서: 체험(CTA) → 한눈에(핵심 3줄) → 나를 위한 소식(로그인) → 본편(오늘의 뉴스레터) → 맥락(이어지는 소식 · 분야를 넘는 흐름) → 발견(최신 트렌드 · 지금 뜨는 소식) → 구독.
+					  순서: 체험(CTA) → 한눈에(핵심 3줄) → 나를 위한 소식(로그인) → 지금(실시간 뉴스) → 본편(오늘의 뉴스레터) → 맥락(이어지는 소식 · 분야를 넘는 흐름) → 발견(최신 트렌드 · 지금 뜨는 소식) → 구독. 실시간 뉴스는 오늘의 뉴스레터 바로 위(매시 모은 지금과 아침에 낸 오늘을 맞대어).
 					  - 나를 위한 소식은 비어 있는 날이 많아(후속은 매일 생기지 않는다) 모두가 보는 핵심 3줄 아래에 둔다
 					  - 이어지는 소식는 방금 본 오늘 소식이 며칠 전 어디서 시작됐는지라 뉴스레터 바로 다음, 편집 해설인 흐름은 그 뒤
 					  - 최신 트렌드는 뜨는 태그로 묶은 칸이라 같은 데이터를 쓰는 '지금 뜨는 소식' 바로 위. 편집본이 없으면 '오늘' 칸은 빠진다
@@ -78,6 +79,10 @@ export default async function HomePage() {
 					{/* 로그인했을 때만: 지켜보는 소식 · 팔로우한 태그의 새 소식 */}
 					<InOut kind="personal">
 						<PersonalSection />
+					</InOut>
+					{/* 실시간 뉴스: 매시 모은 기사를 사건별로 (아침 뉴스레터 사이의 이슈). '지금'과 '오늘의 뉴스레터'를 맞대어 보이게 바로 위 */}
+					<InOut kind="live">
+						<LiveSection />
 					</InOut>
 					<InOut kind="trend">
 						<TrendSection />
