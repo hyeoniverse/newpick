@@ -1,5 +1,5 @@
 import type { Schedule } from '@newpick/shared';
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { CronJob, CronTime } from 'cron';
 import { crawlCron, dailyCron, mailCron } from 'src/common/cron';
@@ -7,6 +7,8 @@ import { KST } from 'src/common/kst';
 import { CrawlingService } from 'src/crawling/crawling.service';
 import { BreakingService } from 'src/breaking/breaking.service';
 import { BreakingSendService } from 'src/breaking/breaking-send.service';
+import { PipelineLiveService } from 'src/pipeline/pipeline-live.service';
+import { SECTION_CATEGORY } from 'src/pipeline/pipeline';
 import { env } from 'src/config/env';
 import { JobRunsService } from './job-runs.service';
 import { MailJobService } from './mail-job.service';
@@ -50,6 +52,8 @@ export class SchedulerService implements OnApplicationBootstrap {
 		private readonly prisma: MysqlPrismaService,
 		private readonly breaking: BreakingService,
 		private readonly breakingSend: BreakingSendService,
+		/** 홈 실시간 뉴스: 수집 과정 · 다음 수집 시각 */
+		@Optional() private readonly pipeline?: PipelineLiveService,
 	) {}
 
 	/**
@@ -69,6 +73,14 @@ export class SchedulerService implements OnApplicationBootstrap {
 		add(MAIL_JOB_NAME, mailCron(hour, day, minute), () => this.mailJob.sendEmailSummary());
 		add(BREAKING_JOB_NAME, EVERY_MINUTE, () => this.breakingSend.tick());
 		this.logger.log(`예약 시간: ${JSON.stringify(schedule)} (${KST})`);
+		this.pipeline?.setNextTimes(() => ({ crawl: this.nextRun(CRAWL_JOB_NAME) }));
+		// 수집 진행 (분야를 읽을 때마다 · 분야 나누기)을 홈 실시간 뉴스로. 들어오는 기사의 분야는 섹션으로 (분야 고르기 전)
+		const pipeline = this.pipeline;
+		if (pipeline)
+			this.crawlingService.setProgress({
+				step: (key, patch) => pipeline.step('crawl', key, patch),
+				arrive: (items, section) => pipeline.arrive(items, SECTION_CATEGORY[section] ?? ''),
+			});
 		// 부팅을 막지 않게 뒤에서 (배포 상태 확인이 기다린다)
 		if (this.autoRun)
 			void this.catchUp(schedule).catch((error) =>
@@ -117,6 +129,16 @@ export class SchedulerService implements OnApplicationBootstrap {
 		return this.scheduleConfig.getSchedule();
 	}
 
+	/** 다음 예약 시각 (ISO). 예약 작업이 꺼져 있으면(로컬 등) null */
+	private nextRun(name: string) {
+		if (!this.autoRun) return null;
+		try {
+			return this.schedulerRegistry.getCronJob(name).nextDate().toJSDate().toISOString();
+		} catch {
+			return null;
+		}
+	}
+
 	private reschedule(name: string, cronTime: string) {
 		const job = this.schedulerRegistry.getCronJob(name);
 		job.setTime(new CronTime(cronTime, KST));
@@ -132,13 +154,20 @@ export class SchedulerService implements OnApplicationBootstrap {
 
 		this.logger.debug(`크롤링 스케줄러가 활성화되었습니다.`);
 		this.jobRuns.startRun('crawling');
+		this.pipeline?.begin('crawl');
 		try {
 			const created = await this.crawlingService.crawling();
+			// 홈 실시간 뉴스: 분야별 건수 (같은 사건 묶기는 사건 목록을 만들 때)
+			this.pipeline?.describe('crawl', created ?? []);
+			this.pipeline?.step('crawl', 'cluster', { state: 'done' });
+			this.pipeline?.step('crawl', 'breaking', { state: 'running' });
 			// 새로 모은 기사로 속보를 판정한다 (찾으면 취소할 시간 뒤 저절로 나간다). 실패해도 수집은 성공
 			const breaking = await this.breaking.detect(created).catch((error) => {
 				this.logger.warn(`속보 판정 실패: ${errorMessage(error)}`);
 				return 0;
 			});
+			this.pipeline?.step('crawl', 'breaking', { state: 'done', count: breaking });
+			await this.pipeline?.finish('crawl', 'done');
 			this.jobRuns.finishRun(
 				'crawling',
 				'success',
@@ -150,6 +179,7 @@ export class SchedulerService implements OnApplicationBootstrap {
 				.catch((error) => this.logger.warn(`대체 사진 채우기 실패: ${errorMessage(error)}`));
 		} catch (error) {
 			this.jobRuns.finishRun('crawling', 'failed', errorMessage(error));
+			await this.pipeline?.finish('crawl', 'failed');
 			throw error;
 		}
 	}

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { PipelineStep } from '@newpick/shared';
 import { CrawlerService } from './crawler.service';
 import { CrawlingRepository } from './crawling.repository';
 import { CrawledNews } from './schema/crawling.schema';
@@ -31,6 +32,16 @@ export function sectionLinks(document: Document) {
 	});
 }
 
+/**
+ * 수집 진행을 알릴 곳 (홈 실시간 뉴스). SchedulerService가 PipelineLiveService에 이어 준다:
+ * 수집 모듈이 pipeline 모듈을 물면 서로 import하게 된다 (pipeline은 수집한 기사를 읽는다)
+ */
+export type CrawlProgress = {
+	step(key: 'fetch' | 'classify', patch: Partial<Omit<PipelineStep, 'key' | 'label'>>): void;
+	/** 분야(네이버 섹션 번호 '100' 등) 하나를 읽어 들어온 기사 */
+	arrive(items: CrawledNews[], section: string): void;
+};
+
 @Injectable()
 export class CrawlingService {
 	constructor(
@@ -38,6 +49,12 @@ export class CrawlingService {
 		private readonly crawlingRepository: CrawlingRepository,
 		private readonly findCategoryService: FindCategoryService,
 	) {}
+
+	/** 홈 실시간 뉴스에 진행을 알릴 곳 (수집이 돌 때만 반영된다) */
+	private progress?: CrawlProgress;
+	setProgress(progress: CrawlProgress) {
+		this.progress = progress;
+	}
 
 	private readonly logger = new Logger(CrawlingService.name);
 
@@ -52,21 +69,29 @@ export class CrawlingService {
 
 	async crawling() {
 		const crawledData = await this.crawlingNews();
+		this.progress?.step('classify', { state: 'running', progress: [0, crawledData.length] });
+		let classifiedCount = 0;
 		if (crawledData.length) {
 			// 카테고리 분류. 고르기에 실패한 기사만 빼고 저장한다
 			// (예전엔 한 건만 실패해도 Promise.all이 통째로 실패해 그 회차에 아무것도 저장되지 않았다. 뺀 기사는 다음 회차에 다시 모은다)
 			const classified: (CrawledNews | null)[] = await this.crawlerService.setQueue(
 				crawledData.map((data: CrawledNews) => async () => {
-					if (data.category.length) return data;
+					const tick = () => this.progress?.step('classify', { progress: [++classifiedCount, crawledData.length] });
+					if (data.category.length) {
+						tick();
+						return data;
+					}
 					try {
 						const setCategory = await this.findCategoryService.findCategory(data.content);
 						this.logger.log(setCategory);
+						tick();
 						if (!setCategory?.categoryName) return null;
 						return {
 							...data,
 							category: [...data.category, setCategory.categoryName],
 						} as CrawledNews;
 					} catch (error) {
+						tick();
 						this.logger.warn(`분야 고르기 실패: ${(error as Error).message}`);
 						return null;
 					}
@@ -77,14 +102,18 @@ export class CrawlingService {
 			if (skipped) this.logger.warn(`분야를 고르지 못한 기사 ${skipped}건은 저장하지 않음 (다음 수집 때 다시)`);
 			const createdData = await this.crawlingRepository.createCrawledNews(checkNewsCategory);
 			this.logger.log(`Successfully created ${createdData.length} items`);
+			this.progress?.step('classify', { state: 'done', count: createdData.length });
 			return createdData;
 		}
+		// 새 기사가 없었다
+		this.progress?.step('classify', { state: 'done', count: 0 });
 	}
 
 	async crawlingNews(): Promise<CrawledNews[]> {
 		const crawlingResultData: CrawledNews[] = [];
+		this.progress?.step('fetch', { state: 'running', count: 0, progress: [0, this.links.length] });
 		try {
-			for (const link of this.links) {
+			for (const [index, link] of this.links.entries()) {
 				// 섹션 페이지의 헤드라인 + 최신 기사 목록
 				const document = await this.crawlerService.fetchDocument(link);
 				const crawlingNews = sectionLinks(document);
@@ -98,8 +127,16 @@ export class CrawlingService {
 					fresh.map((news) => async () => this.crawlingNewsDetail(news)),
 				);
 				// 크롤링 최종 결과 배열에 저장
-				crawlingResultData.push(...crawlingNewsDetail.filter((news) => news != null));
+				const arrived = crawlingNewsDetail.filter((news) => news != null);
+				crawlingResultData.push(...arrived);
+				// 홈 실시간 뉴스: 분야 하나를 읽을 때마다 바로 보이게 (분야는 섹션으로, 저장 전)
+				this.progress?.arrive(arrived, link.split('/').pop() ?? '');
+				this.progress?.step('fetch', {
+					count: crawlingResultData.length,
+					progress: [index + 1, this.links.length],
+				});
 			}
+			this.progress?.step('fetch', { state: 'done' });
 			// 크롤링 결과 확인
 			this.logger.log(`Successfully crawled ${crawlingResultData.length} items`);
 			return crawlingResultData;
