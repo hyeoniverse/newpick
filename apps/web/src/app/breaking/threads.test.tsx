@@ -33,19 +33,19 @@ describe('지난 속보: 날짜별 · 사건별', () => {
 		]);
 	});
 
-	it('사건 카드: 가장 새 속보를 크게, 이어진 속보 수, 앞선 속보는 날짜와 함께 각 속보로 잇는다', () => {
+	it('사건마다: 가장 새 속보를 크게, 이어진 속보 수, 앞선 속보는 날짜와 함께 각 속보로 잇는다', () => {
 		render(<BreakingDays days={groupBreaking(items)} />);
 		expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
 			'12월 3일 목요일',
 			'12월 2일 수요일',
 		]);
-		expect(screen.getByText('이어진 속보 3건')).toBeTruthy();
+		expect(screen.getByText(/이어진 속보 3건/)).toBeTruthy();
 		expect(screen.getByRole('link', { name: /속보 55/ }).getAttribute('href')).toBe('/breaking/55');
 		// 다른 날의 앞선 속보는 날짜까지
 		expect(screen.getByRole('link', { name: /12월 1일 오전 2:03\s*속보 44/ }).getAttribute('href')).toBe(
 			'/breaking/44',
 		);
-		// 혼자인 사건은 이어진 속보 표시가 없다
+		// 혼자인 사건은 이어진 속보 표시가 없다 (상자 없이 선으로만 나눈다)
 		expect(screen.getAllByText(/이어진 속보/)).toHaveLength(1);
 	});
 
