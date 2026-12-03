@@ -25,6 +25,10 @@ export const BREAKING_LIMITS = {
 	knownArticles: 5000,
 	/** 이만큼 지난 속보까지 판정 모델에 '이미 알린 소식'으로 보여 주고, 같은 소식인지 견준다 (시간) */
 	dedupeHours: 48,
+	/** 이만큼 지난 속보까지 판정 모델에 번호를 붙여 보여 주고, 같은 사건이 이어지는 소식(새 국면)이면 그 번호를 받아 한 사건으로 잇는다 (일). 지난 속보 화면이 사건별로 묶는다 */
+	threadDays: 7,
+	/** 판정 모델에 보여 줄 이미 알린 속보 수 (최근 것부터) */
+	threadAlerts: 30,
 	/** 이만큼 비슷하면 같은 소식 (한 줄 임베딩). 같은 사건이라도 새로 일어난 일이면 한 줄이 달라 다시 알릴 수 있다 */
 	sameEvent: 0.8,
 	/** 관련 기사로 남길 수 */
@@ -57,16 +61,19 @@ export type BreakingInput = { title: string; link: string; source: string; categ
 export const BREAKING_SYSTEM =
 	'You are a very strict Korean news desk chief. You decide whether any event deserves a breaking-news alert sent to every subscriber. Almost nothing does. Reply in Korean.';
 
-/** sent: 최근에 이미 알린 속보 한 줄 (같은 소식을 다시 알리지 않게) */
-export const breakingPrompt = (articles: BreakingInput[], sent: string[] = []) =>
+/** 이미 알린 속보: 한 줄과 알린 날 ('12월 2일') */
+export type SentAlert = { headline: string; day: string };
+
+/** sent: 최근에 이미 알린 속보 (같은 소식을 다시 알리지 않게, 같은 사건이 이어지면 그 번호로 잇게). 번호는 S1부터 */
+export const breakingPrompt = (articles: BreakingInput[], sent: SentAlert[] = []) =>
 	[
 		`방금 수집한 기사 제목입니다 (모두 보도한 지 ${BREAKING_LIMITS.freshMinutes}분 안).`,
 		...articles.map((a, i) => `[${i + 1}] (${a.category}) ${a.title}`),
 		'',
 		...(sent.length
 			? [
-					`최근 ${BREAKING_LIMITS.dedupeHours}시간 동안 이미 알린 속보입니다.`,
-					...sent.map((headline) => `- ${headline}`),
+					`최근 ${BREAKING_LIMITS.threadDays}일 동안 이미 알린 속보입니다.`,
+					...sent.map((alert, i) => `[S${i + 1}] (${alert.day}) ${alert.headline}`),
 					'',
 				]
 			: []),
@@ -92,6 +99,7 @@ export const breakingPrompt = (articles: BreakingInput[], sent: string[] = []) =
 		"  · 모든 문장을 '~합니다 · ~입니다'로 끝냅니다 ('~임 · ~함 · ~했다'는 쓰지 않음).",
 		'  · 예: 대통령이 오늘 밤 전국에 비상계엄을 선포했습니다. 헌정 질서가 멈춘 일이라 전 국민의 생활에 바로 영향을 줍니다.',
 		'- items: 그 사건을 다룬 기사 번호.',
+		'- follows: 이미 알린 속보 가운데 이 사건이 이어지는 것이 있으면 그 번호(S 뒤의 숫자). 같은 사람 · 같은 일의 다음 국면(방문 출발 → 도착 → 정상회담, 파업 예고 → 결렬 → 돌입)만 잇고, 분야 · 낱말만 같은 다른 사건(다른 날의 증시 급등락, 다른 곳의 사고)은 0. 없으면 0.',
 		'- 기사 제목에 있는 사실만 씁니다.',
 	].join('\n');
 
@@ -107,8 +115,9 @@ export const BREAKING_SCHEMA = {
 					headline: { type: 'string' },
 					reason: { type: 'string' },
 					items: { type: 'array', items: { type: 'integer' } },
+					follows: { type: 'integer' },
 				},
-				required: ['score', 'headline', 'reason', 'items'],
+				required: ['score', 'headline', 'reason', 'items', 'follows'],
 				additionalProperties: false,
 			},
 		},
@@ -117,7 +126,14 @@ export const BREAKING_SCHEMA = {
 	additionalProperties: false,
 };
 
-export type BreakingEvent = { score: number; headline: string; reason: string; articles: BreakingInput[] };
+export type BreakingEvent = {
+	score: number;
+	headline: string;
+	reason: string;
+	articles: BreakingInput[];
+	/** 이어지는 이미 알린 속보 (sent의 0부터 센 자리). 새 사건이면 null */
+	follows: number | null;
+};
 
 /**
  * 사용자에게 보이는 속보 설명으로 다듬기: 판정 말('…속보로 분류합니다')을 빼고(dropVerdict),
@@ -188,13 +204,16 @@ export function cleanHeadline(text: string) {
 		.trim();
 }
 
-/** 판정 결과 → 기준을 넘는 사건 (점수 · 한 줄이 이상하거나 다룬 언론사가 minOutlets곳보다 적으면 뺀다), 점수 높은 순 */
-export function eventsFrom(raw: unknown, articles: BreakingInput[]): BreakingEvent[] {
+/**
+ * 판정 결과 → 기준을 넘는 사건 (점수 · 한 줄이 이상하거나 다룬 언론사가 minOutlets곳보다 적으면 뺀다), 점수 높은 순.
+ * sentCount: 판정 모델에 보여 준 이미 알린 속보 수 (follows가 그 안의 번호일 때만 잇는다)
+ */
+export function eventsFrom(raw: unknown, articles: BreakingInput[], sentCount = 0): BreakingEvent[] {
 	const events = (raw as { events?: unknown[] })?.events;
 	if (!Array.isArray(events)) return [];
 	return events
 		.flatMap((e) => {
-			const item = e as { score?: unknown; headline?: unknown; reason?: unknown; items?: unknown };
+			const item = e as { score?: unknown; headline?: unknown; reason?: unknown; items?: unknown; follows?: unknown };
 			const score = Number(item.score);
 			const headline = typeof item.headline === 'string' ? cleanHeadline(item.headline).slice(0, 200) : '';
 			const reason = typeof item.reason === 'string' ? politeReason(item.reason).slice(0, 1000) : '';
@@ -206,7 +225,16 @@ export function eventsFrom(raw: unknown, articles: BreakingInput[]): BreakingEve
 			const outlets = new Set(picked.map((a) => a.source)).size;
 			if (!Number.isFinite(score) || score < BREAKING_LIMITS.minScore || score > 10 || !headline) return [];
 			if (outlets < BREAKING_LIMITS.minOutlets) return [];
-			return [{ score, headline, reason, articles: picked.slice(0, BREAKING_LIMITS.articles) }];
+			const follows = Number(item.follows);
+			return [
+				{
+					score,
+					headline,
+					reason,
+					articles: picked.slice(0, BREAKING_LIMITS.articles),
+					follows: Number.isInteger(follows) && follows >= 1 && follows <= sentCount ? follows - 1 : null,
+				},
+			];
 		})
 		.sort((a, b) => b.score - a.score)
 		.slice(0, BREAKING_LIMITS.maxEvents);
