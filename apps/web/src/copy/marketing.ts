@@ -93,6 +93,8 @@ export const HOME = {
 		continuingNote: '최근 연속적으로 이어지는 사건을 시간순으로 보여드려요',
 		/** 사건이 처음 나온 날부터 오늘 소식까지 며칠째인지 */
 		continuingDays: (n: number) => `${n}일째`,
+		/** 휴대폰에서 접힌 사건: 가장 새 소식 위에 숨은 지난 소식 수 */
+		continuingEarlier: (n: number) => `지난 소식 ${n}개`,
 		newsletters: '오늘의 뉴스레터',
 		/** 오늘 뉴스레터가 아직 없는 분야 */
 		pending: '아직 준비 중이에요',

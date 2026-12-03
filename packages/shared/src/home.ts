@@ -47,6 +47,11 @@ export interface HomeTopic extends HomeRisingTag {
  * 날짜를 넘어 잇는다는 점이 분야를 넘는 흐름(같은 날 여러 분야)과 다르다
  */
 export interface HomeContinuing {
+  /**
+   * 무엇을 두고 모인 소식인지 (소재): 여러 소식에 함께 붙은 태그, 많이 붙은 것부터 2개까지.
+   * 함께 붙은 태그가 없으면 가장 새 소식의 첫 태그 하나, 태그가 하나도 없으면(예전 뉴스레터) 빈 목록
+   */
+  topic: string[];
   steps: (Pick<HomeStory, 'newsletterId' | 'storyIndex' | 'category' | 'heading'> & {
     /** 그 소식이 나온 날 (KST) */
     date: string;

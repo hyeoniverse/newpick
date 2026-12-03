@@ -1,4 +1,4 @@
-import { HomeService } from './home.service';
+import { HomeService, topicOf } from './home.service';
 
 const story = (heading: string, image = true) => ({
 	kicker: '',
@@ -57,18 +57,19 @@ const LINKS = [
 	link(20, 1, 3, 1, '환율이 올랐다'),
 	link(20, 2, 6, 2, '금리를 묶었다'),
 ];
-const chainRow = (id: number, category: string, at: string, ...headings: string[]) => ({
+/** 소식마다 [제목, 태그(| 구분)] */
+const chainRow = (id: number, category: string, at: string, ...stories: [string, string][]) => ({
 	id,
 	createdAt: new Date(at),
-	contentAsHTML: `<div class="newsletter">${headings.map((h) => storyHtml(h, '').replace(/<\/?div[^>]*>/g, '')).join('')}</div>`,
+	contentAsHTML: `<div class="newsletter">${stories.map(([h, tags]) => storyHtml(h, tags).replace(/<\/?div[^>]*>/g, '')).join('')}</div>`,
 	category: { name: category },
 });
 const CHAIN_NEWSLETTERS = [
-	chainRow(3, 'IT', '2026-11-21T01:00:00Z', '반도체 수출 부진'),
-	chainRow(5, 'IT', '2026-11-22T01:00:00Z', '반도체 지원책'),
-	chainRow(6, '경제', '2026-11-22T01:00:00Z', '물가'),
-	chainRow(10, 'IT', '2026-11-23T01:00:00Z', '반도체', 'AI 규제'),
-	chainRow(20, '경제', '2026-11-23T01:00:00Z', '환율', '금리'),
+	chainRow(3, 'IT', '2026-11-21T01:00:00Z', ['반도체 수출 부진', '반도체|수출']),
+	chainRow(5, 'IT', '2026-11-22T01:00:00Z', ['반도체 지원책', '반도체|보조금']),
+	chainRow(6, '경제', '2026-11-22T01:00:00Z', ['물가', '']),
+	chainRow(10, 'IT', '2026-11-23T01:00:00Z', ['반도체', '수출|반도체'], ['AI 규제', '']),
+	chainRow(20, '경제', '2026-11-23T01:00:00Z', ['환율', ''], ['금리', '']),
 ];
 
 function setup() {
@@ -91,31 +92,37 @@ function setup() {
 			),
 		},
 		newsletter: {
-			findMany: jest.fn(async (args: { select: { keywords?: boolean; contentAsHTML?: boolean } }) =>
-				!args.select.keywords && args.select.contentAsHTML
-					? CHAIN_NEWSLETTERS
-					: args.select.keywords
-						? [
-								// 최근 3일(11-21~23 KST): 반도체 3편 · 환율 2편(한 편은 소식 태그로만) · 금리 1편 · 코스피 2편
-								row(101, ['반도체', '코스피'], storyHtml('반도체 수출 석 달째 증가', '반도체'), '2026-11-23T01:00:00Z'),
-								row(102, ['반도체', '금리'], storyHtml('반도체 공급망 재편', '반도체'), '2026-11-22T01:00:00Z'),
-								row(
-									103,
-									['반도체', '코스피'],
-									storyHtml('환율 급등에 수입물가 비상', '환율|반도체'),
-									'2026-11-21T01:00:00Z',
-								),
-								row(104, ['환율'], storyHtml('원화 약세 이어져', '환율'), '2026-11-21T02:00:00Z'),
-								// 그 전 4주: 반도체 1편, 코스피는 매일 (평소 3일에 3번 → 뜨는 태그 아님)
-								row(90, ['반도체'], null, '2026-11-10T01:00:00Z'),
-								...Array.from({ length: 28 }, (_, i) =>
-									row(200 + i, ['코스피'], null, new Date(Date.UTC(2026, 9, 24 + i, 1)).toISOString()),
-								),
-							]
-						: [
-								{ id: 20, title: '경제 뉴스레터', category: { name: '경제' } },
-								{ id: 10, title: 'IT 뉴스레터', category: { name: 'IT' } },
-							],
+			findMany: jest.fn(
+				async (args: { where: { id?: unknown }; select: { keywords?: boolean; contentAsHTML?: boolean } }) =>
+					args.where.id && args.select.contentAsHTML
+						? CHAIN_NEWSLETTERS
+						: args.select.keywords
+							? [
+									// 최근 3일(11-21~23 KST): 반도체 3편 · 환율 2편(한 편은 소식 태그로만) · 금리 1편 · 코스피 2편
+									row(
+										101,
+										['반도체', '코스피'],
+										storyHtml('반도체 수출 석 달째 증가', '반도체'),
+										'2026-11-23T01:00:00Z',
+									),
+									row(102, ['반도체', '금리'], storyHtml('반도체 공급망 재편', '반도체'), '2026-11-22T01:00:00Z'),
+									row(
+										103,
+										['반도체', '코스피'],
+										storyHtml('환율 급등에 수입물가 비상', '환율|반도체'),
+										'2026-11-21T01:00:00Z',
+									),
+									row(104, ['환율'], storyHtml('원화 약세 이어져', '환율'), '2026-11-21T02:00:00Z'),
+									// 그 전 4주: 반도체 1편, 코스피는 매일 (평소 3일에 3번 → 뜨는 태그 아님)
+									row(90, ['반도체'], null, '2026-11-10T01:00:00Z'),
+									...Array.from({ length: 28 }, (_, i) =>
+										row(200 + i, ['코스피'], null, new Date(Date.UTC(2026, 9, 24 + i, 1)).toISOString()),
+									),
+								]
+							: [
+									{ id: 20, title: '경제 뉴스레터', category: { name: '경제' } },
+									{ id: 10, title: 'IT 뉴스레터', category: { name: 'IT' } },
+								],
 			),
 		},
 		highlight: {
@@ -211,10 +218,11 @@ describe('HomeService.today (홈 오늘 묶음)', () => {
 		expect(today!.mostScrapped).toEqual([{ newsletterId: 10, heading: '반도체', category: 'IT', scraps: 4 }]);
 	});
 
-	it('이어지는 이야기: 오늘 소식에서 앞 소식을 거슬러 올라가 오래된 것부터, 같은 사건에서 시작한 사슬은 하나만, 없는 소식이 끼면 뺀다', async () => {
+	it('이어지는 이야기: 오늘 소식에서 앞 소식을 거슬러 올라가 오래된 것부터, 같은 사건에서 시작한 사슬은 하나만, 없는 소식이 끼면 뺀다. 소재는 여러 소식에 함께 붙은 태그', async () => {
 		const today = await setup().service.today(NOW);
 		expect(today!.continuing).toEqual([
 			{
+				topic: ['반도체', '수출'],
 				steps: [
 					{
 						newsletterId: 3,
@@ -252,5 +260,33 @@ describe('HomeService.today (홈 오늘 묶음)', () => {
 		expect(editionService.latestEdition).toHaveBeenCalledTimes(1);
 		editionService.latestEdition.mockResolvedValue(null);
 		expect(await service.today(new Date(NOW.getTime() + 6 * 60_000))).toBeNull();
+	});
+});
+
+describe('topicOf (이어지는 이야기의 소재)', () => {
+	const step = (tags: string[], heading = '', keywords: string[] = []) => ({ tags, keywords, heading });
+
+	it('두 소식 이상에 함께 붙은 소식 태그를 많이 붙은 순(같으면 새 소식에 붙은 것부터)으로 2개까지', () => {
+		expect(topicOf([step(['반도체', '수출']), step(['반도체', '보조금']), step(['수출', '반도체'])])).toEqual([
+			'반도체',
+			'수출',
+		]);
+		expect(topicOf([step(['가']), step(['가', '나']), step(['나', '다']), step(['다'])])).toEqual(['다', '나']);
+	});
+
+	it('소식 태그가 없으면 뉴스레터 키워드 가운데 이 사건의 제목에 나오는 것 (나온 제목이 많은 것부터)', () => {
+		expect(
+			topicOf([
+				step([], '룰라, 결선서 51.76%로 4선 확정', ['룰라', '브라질 대선', '이란 공습']),
+				step([], '룰라 4선, 블루타이드에 제동', ['앤트로픽', '룰라', '블루타이드']),
+			]),
+		).toEqual(['룰라', '블루타이드']);
+		// 제목에 없는 키워드(같은 날 다른 소식 이야기)는 쓰지 않는다
+		expect(topicOf([step([], '물가 상승', ['CPTPP']), step([], '물가 둔화', ['CPTPP'])])).toEqual([]);
+	});
+
+	it('그것도 없으면 태그가 있는 가장 새 소식의 첫 태그, 하나도 없으면 빈 목록', () => {
+		expect(topicOf([step(['환율']), step(['금리', '물가']), step([])])).toEqual(['금리']);
+		expect(topicOf([step([]), step([])])).toEqual([]);
 	});
 });

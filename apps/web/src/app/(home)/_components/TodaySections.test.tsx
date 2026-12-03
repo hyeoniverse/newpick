@@ -39,6 +39,7 @@ const today: HomeToday = {
 	],
 	continuing: [
 		{
+			topic: ['압수수색', '검찰'],
 			steps: [
 				{ newsletterId: 3, storyIndex: 1, category: '사회', heading: '압수수색', date: '2026-11-21', reason: '' },
 				{
@@ -105,10 +106,11 @@ describe('홈 오늘 칸', () => {
 		expect(screen.getByText('11월 22일 기준')).toBeTruthy();
 	});
 
-	it('이어지는 소식: 가로축은 사건들에 나오는 날, 사건마다 한 줄 (며칠째 · 소식이 있는 날에 제목, 가장 새 소식만 새로 나온 것)', () => {
+	it('이어지는 소식: 가로축은 사건들에 나오는 날, 사건마다 한 줄 (소재 태그 · 분야 · 며칠째 · 소식이 있는 날에 제목, 가장 새 소식만 새로 나온 것). 소재가 없으면 분야 · 며칠째만', () => {
 		const stories = [
 			...today.continuing,
 			{
+				topic: [],
 				steps: [
 					{ newsletterId: 6, storyIndex: 1, category: '경제', heading: '환율 급등', date: '2026-11-22', reason: '' },
 					{
@@ -131,7 +133,7 @@ describe('홈 오늘 칸', () => {
 			'11월 23일',
 		]);
 		const [, first, second] = screen.getAllByRole('row');
-		expect(first.querySelector('[role="rowheader"]')?.textContent).toBe('사회3일째');
+		expect(first.querySelector('[role="rowheader"]')?.textContent).toBe('#압수수색#검찰사회 · 3일째');
 		expect([...first.querySelectorAll('[role="cell"]')].map((c) => c.textContent)).toEqual([
 			'압수수색',
 			'여야 공방',
@@ -139,12 +141,23 @@ describe('홈 오늘 칸', () => {
 		]);
 		expect(first.querySelector('a')?.getAttribute('href')).toBe('/articles/detail/3');
 		// 늦게 시작한 사건은 앞 날짜 칸이 비어 있다
-		expect(second.querySelector('[role="rowheader"]')?.textContent).toBe('경제2일째');
+		expect(second.querySelector('[role="rowheader"]')?.textContent).toBe('경제 · 2일째');
 		expect([...second.querySelectorAll('[role="cell"]')].map((c) => c.textContent)).toEqual([
 			'',
 			'환율 급등',
 			'환율 1,400원',
 		]);
+		// 휴대폰: 사건마다 세로 타임라인 (소재 태그 · 분야 · 며칠째, 소식은 날짜 · 제목, 가장 새 소식만 새로 나온 것)
+		const timeline = [...document.querySelectorAll('[data-continuing]')];
+		expect(timeline).toHaveLength(2);
+		expect(timeline[0].querySelector('div')?.textContent).toBe('#압수수색#검찰사회 · 3일째');
+		expect([...timeline[0].querySelectorAll('ol > li')].map((li) => li.textContent)).toEqual([
+			'11월 21일압수수색',
+			'11월 22일여야 공방',
+			'11월 23일· 지난 소식 2개구속영장 발부법원이 영장을 발부했다',
+		]);
+		expect(timeline[0].querySelector('a')?.getAttribute('href')).toBe('/articles/detail/3');
+		expect(timeline[1].querySelector('div')?.textContent).toBe('경제 · 2일째');
 	});
 
 	it('소식 · 주제 · 흐름이 비면 그 칸은 그리지 않는다', () => {
