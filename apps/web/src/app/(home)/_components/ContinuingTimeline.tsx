@@ -36,7 +36,7 @@ const STAGGER_MS = 70;
 const CLOSE_MS = 300;
 
 /**
- * 펼칠 사건 하나: 펼치는 선이 지나가는 사건. 선이 아직 목록에 닿지 않았으면 하나도 펼치지 않고(-1), 다 지나갔으면 마지막 사건을 펼친 채로 둔다.
+ * 펼칠 사건 하나: 펼치는 선이 지나가는 사건. 선이 아직 목록에 닿지 않았거나 다 지나갔으면 하나도 펼치지 않는다(-1).
  * 처음(서버에서 그린 화면 포함)에는 모두 접혀 있다.
  * 다른 사건으로 바뀌면 앞 사건을 먼저 접고(CLOSE_MS) 다 접힌 뒤에 새 사건을 펼친다: 동시에 하면 접히는 것과 펼쳐지는 것이 겹쳐 페이지가 움직이는 것처럼 보였다.
  * 접히는 동안 스크롤을 되돌려 새 사건을 붙잡아 두던 것도 뺐다: 접히는 사건이 화면에서 아래로 미끄러져 오히려 페이지가 움직여 보였다 (흔한 아코디언처럼 아래가 올라오게)
@@ -66,10 +66,8 @@ function useRevealIndex(count: number) {
 			frame = 0;
 			const line = window.innerHeight * REVEAL_LINE;
 			const rects = refs.current.slice(0, count).map((el) => el?.getBoundingClientRect());
-			const index = rects.findIndex((rect) => rect && rect.top <= line && line < rect.bottom);
-			// 목록을 다 지나갔으면 마지막 사건은 펼친 채로 (선 위에서 접히면 아래 칸이 끌려 올라간다)
-			const passed = (rects.at(-1)?.bottom ?? Infinity) <= line;
-			setActive(index >= 0 ? index : passed ? count - 1 : -1);
+			// 선이 목록 위(아직 닿지 않음)거나 아래(다 지나감)면 모두 접는다
+			setActive(rects.findIndex((rect) => rect && rect.top <= line && line < rect.bottom));
 		};
 		const onScroll = () => {
 			if (!frame) frame = window.requestAnimationFrame(pick);
@@ -89,7 +87,7 @@ function useRevealIndex(count: number) {
 /**
  * 휴대폰 이어지는 소식: 사건마다 한 묶음. 위 줄에 소재 태그와 분야 · 며칠째, 그 아래 소식들을 오래된 것부터 세로 실선으로 잇는다.
  * 처음에는 모두 가장 새 소식만 남기고 접혀 있고(날짜 옆에 '지난 소식 n개'), 스크롤해 펼치는 선(화면 60% 높이)이 지나가는 사건 하나만 지난 소식까지 펼친다.
- * 다른 사건이 펼쳐지면 앞 사건은 접힌다 (목록을 다 지나간 뒤에는 마지막 사건을 펼친 채로).
+ * 다른 사건이 펼쳐지면 앞 사건은 접힌다 (목록을 다 지나가면 마지막 사건도 접힌다).
  * 바뀔 때는 앞 사건을 다 접은 뒤 새 사건을 펼친다 (useRevealIndex).
  * 펼칠 때는 0.45초 동안 빠르게 열리다 부드럽게 멈추고 지난 소식이 위에서부터 차례로 나타나며, 접을 때는 0.3초로 짧게.
  * 가장 새 소식은 채운 점 · 굵은 제목 · 새로 나온 것. 움직임 줄이기면 애니메이션 없이 바로 바뀐다
