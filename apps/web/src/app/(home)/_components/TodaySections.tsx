@@ -233,7 +233,7 @@ const STICKY = 'sticky left-0 z-1 border-r border-b border-solid border-light-gr
 /**
  * 이어지는 소식: 날짜 축 표. 가로축은 날짜(사건들에 나오는 날만), 사건마다 한 줄.
  * 처음 나온 날부터 가장 새 소식까지 실선으로 잇고, 소식이 있는 날에 점과 제목을 둔다 (가장 새 소식만 채운 점 + 새로 나온 것 한 줄).
- * 여러 사건이 언제 시작해 얼마나 이어졌는지 한눈에 견준다. 태블릿은 표를 가로로 밀어 본다 (스크롤바는 숨기고, 첫 열은 왼쪽에 고정).
+ * 여러 사건이 언제 시작해 얼마나 이어졌는지 한눈에 견준다. 표가 넓으면 가로로 밀어 본다 (처음에는 가장 최근 날이 보이게 오른쪽 끝에서 시작, 스크롤바는 숨기고, 첫 열은 왼쪽에 고정).
  * 첫 열: 무엇을 두고 모인 소식인지(소재 태그) · 분야 · 며칠째.
  * 휴대폰은 표가 좁아 첫 열이 폭의 3분의 1을 먹고 날짜 칸이 잘려서, 사건마다 세로 타임라인으로 (ContinuingTimeline, 스크롤에 따라 사건을 접고 펼친다)
  */
@@ -244,11 +244,15 @@ export function ContinuingSection({ stories }: { stories: HomeContinuing[] }) {
 	return (
 		<section className={SECTION} data-track-section="home-continuing">
 			<SectionHeader eyebrow={COPY.eyebrow.continuing} title={COPY.continuing} note={COPY.continuingNote} />
-			<div className="w-full overflow-x-auto scrollbar-none mobile:hidden [&::-webkit-scrollbar]:hidden">
+			{/*
+			  표가 넓어 가로로 밀어야 할 때 처음에는 오른쪽 끝(가장 최근 날)이 보이게: 거꾸로 놓는 flex 안에 표 하나를 두면
+			  스크롤이 오른쪽에서 시작한다 (스크립트 없이, 서버에서 그린 첫 화면부터). 표가 칸보다 좁으면 그대로 칸을 채운다
+			*/}
+			<div className="flex w-full flex-row-reverse overflow-x-auto scrollbar-none mobile:hidden [&::-webkit-scrollbar]:hidden">
 				<div
 					role="table"
 					aria-label={COPY.continuing}
-					className="grid min-w-[calc(10rem+var(--days)*10rem)] grid-cols-[10rem_repeat(var(--days),minmax(0,1fr))] tablet:min-w-[calc(9rem+var(--days)*11rem)] tablet:grid-cols-[9rem_repeat(var(--days),minmax(0,1fr))]"
+					className="grid w-full shrink-0 min-w-[calc(10rem+var(--days)*10rem)] grid-cols-[10rem_repeat(var(--days),minmax(0,1fr))] tablet:min-w-[calc(9rem+var(--days)*11rem)] tablet:grid-cols-[9rem_repeat(var(--days),minmax(0,1fr))]"
 					style={{ '--days': dates.length } as React.CSSProperties}
 				>
 					<div role="row" className="contents">
