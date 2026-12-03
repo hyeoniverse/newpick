@@ -477,7 +477,7 @@
 	/* 달 · 날짜로 건너뛰었을 때 헤더 · 달 막대에 가리지 않게 */
 	.month,
 	.scrap-day {
-		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem);
+		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem + var(--np-breaking-band, 0px));
 	}
 
 	/* 뉴스레터 블록 사이 가는 줄 */
@@ -921,7 +921,7 @@
 			'note note'
 			'tools tools';
 		gap: 0.375rem 0.25rem;
-		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem);
+		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem + var(--np-breaking-band, 0px));
 
 		/* 알림에서 바로 온 문장: 잠깐 배경으로 표시 */
 		&.focused .quote span {
@@ -1398,7 +1398,7 @@
 
 	/* 달로 건너뛰었을 때 헤더 · 달 막대에 가리지 않게 */
 	.month {
-		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem);
+		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem + var(--np-breaking-band, 0px));
 	}
 
 	.issues {
@@ -1416,7 +1416,7 @@
 	}
 
 	.issue {
-		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem);
+		scroll-margin-top: calc(var(--bar-h, 7rem) + 3rem + var(--np-breaking-band, 0px));
 	}
 
 	.issue + .issue {
