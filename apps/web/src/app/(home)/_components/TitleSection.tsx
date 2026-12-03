@@ -13,6 +13,10 @@ import Marquee from '@/components/common/slider/Marquee';
 import Title from '@/components/common/Title';
 import { cx } from '@/styles/tw';
 import { useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { fetchArticleList } from '@/api/article';
+import { queryKeys } from '@/api/queryKeys';
+import { MARQUEE_ARTICLES } from './marquee';
 import { useStackPanel } from '@/hooks/useStackPanel';
 
 interface Props {
@@ -69,6 +73,23 @@ const placeFlights = (panel: HTMLElement) => {
 /** 사진이 날기 시작하기 조금 전 (home.css --np-intro-fly-start 1.2초) */
 const FLY_REMEASURE_MS = 1100;
 
+/**
+ * 띠에 쓸 뉴스레터: 서버가 넘겨준 것, 비어 있으면 브라우저에서 받는다.
+ * 배포 직후 빌드 때 api를 못 읽으면 홈이 빈 띠로 만들어져, 다시 만들기 전에 연 사람에게는 띠가 아예 없었다 (새로고침해야 보임).
+ * 목록 화면과 같은 열쇠라 이미 받아 둔 것이 있으면 그것을 쓴다
+ */
+function useMarqueeArticles(first: IArticleDetail[], second: IArticleDetail[]) {
+	const empty = first.length === 0 && second.length === 0;
+	const { data } = useQuery<IArticleDetail[]>({
+		queryKey: queryKeys.articles.list(MARQUEE_ARTICLES, 0),
+		queryFn: async () => (await fetchArticleList(MARQUEE_ARTICLES, 0)).data,
+		enabled: empty,
+		staleTime: 1000 * 60 * 5,
+	});
+	if (!empty || !data) return { first, second };
+	return { first: data.slice(0, MARQUEE_ARTICLES / 2), second: data.slice(MARQUEE_ARTICLES / 2) };
+}
+
 const fillForLoop = (articles: IArticleDetail[]) =>
 	articles.length === 0 || articles.length >= MIN_LOOP_SLIDES
 		? articles
@@ -88,8 +109,9 @@ const RELOAD_TO_TOP_SCRIPT = `(function(){try{if(performance.getEntriesByType('n
  * - 스크롤: 패널은 처음 자리에 그대로 멈춰 있고, 아래 칸(page.tsx의 np-home-cover)이 위로 올라와 덮는다.
  *   덮이는 만큼 패널은 작아지고 흐려져 사라진다 (useStackPanel)
  */
-function TitleSection({ className, firstArticles, secondArticles }: Props) {
+function TitleSection({ className, firstArticles: serverFirst, secondArticles: serverSecond }: Props) {
 	const panel = useRef<HTMLDivElement>(null);
+	const { first: firstArticles, second: secondArticles } = useMarqueeArticles(serverFirst, serverSecond);
 
 	useStackPanel(panel, 'start');
 

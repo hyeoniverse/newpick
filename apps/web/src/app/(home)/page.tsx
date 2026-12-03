@@ -11,6 +11,7 @@ import HeroSection from '@/app/(home)/_components/HeroSection';
 import TrendSection from '@/app/(home)/_components/TrendSection';
 import SubscribeSection from '@/app/(home)/_components/SubscribeSection';
 import TitleSection from '@/app/(home)/_components/TitleSection';
+import { MARQUEE_ARTICLES } from '@/app/(home)/_components/marquee';
 import BreakingBand, { BreakingCard } from '@/components/common/Breaking';
 import PersonalSection from '@/app/(home)/_components/PersonalSection';
 import LiveSection from '@/app/(home)/_components/LiveSection';
@@ -25,11 +26,30 @@ import {
 /** 뉴스레터는 하루 한 번 만들어지므로 10분마다 다시 만듭니다. */
 export const revalidate = 600;
 
+/** 빌드 때 api를 읽다 실패하면 이만큼 다시 시도한다 (배포와 api 재시작이 겹치는 등 잠깐의 실패로 빈 띠를 굽지 않게) */
+const BUILD_RETRIES = 3;
+const BUILD_RETRY_MS = 3000;
+
+const fetchHome = () => Promise.all([fetchArticleList(MARQUEE_ARTICLES), fetchHomeToday()]);
+
+/** 홈 데이터. 빌드 중에만 실패하면 잠깐 쉬고 다시 시도한다 (운영 중 다시 만들 때는 던져서 이전 화면을 계속 쓴다) */
+async function loadHome() {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await fetchHome();
+		} catch (error) {
+			if (!isBuildPhase() || attempt >= BUILD_RETRIES) throw error;
+			console.error(`홈 데이터 다시 시도 (${attempt}/${BUILD_RETRIES - 1}):`, error);
+			await new Promise((resolve) => setTimeout(resolve, BUILD_RETRY_MS));
+		}
+	}
+}
+
 export default async function HomePage() {
 	let fetchedArticles: IArticleDetail[] = [];
 	let today: HomeToday | null = null;
 	try {
-		const [list, home] = await Promise.all([fetchArticleList(40), fetchHomeToday()]);
+		const [list, home] = await loadHome();
 		fetchedArticles = list.data;
 		today = home;
 	} catch (error) {
@@ -38,8 +58,8 @@ export default async function HomePage() {
 		if (!isBuildPhase()) throw error;
 		console.error('❌ 홈 데이터 불러오기 실패:', error);
 	}
-	const firstArticles = fetchedArticles.slice(0, 20);
-	const secondArticles = fetchedArticles.slice(20, 40);
+	const firstArticles = fetchedArticles.slice(0, MARQUEE_ARTICLES / 2);
+	const secondArticles = fetchedArticles.slice(MARQUEE_ARTICLES / 2, MARQUEE_ARTICLES);
 
 	return (
 		<div className="np-home-page">
