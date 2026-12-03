@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { JSDOM } from 'jsdom';
+import { parseHTML } from 'linkedom';
 
 /**
  * 저장된 뉴스레터 본문 HTML(newsletter-html.ts가 만든 것)을 다시 구조로 읽는다 (#55).
@@ -215,8 +215,10 @@ export function parseNewsletterHtml(html?: string | null): ParsedNewsletter {
 
 function parseHtml(html: string): ParsedNewsletter {
 	const empty = { briefing: '', stories: [], watch: [], morning: [] };
-	const root = new JSDOM(html).window.document.querySelector('.newsletter');
+	const root = (parseHTML(html).document as unknown as Document).querySelector('.newsletter');
 	if (!root) return empty;
+	// linkedom은 문자 참조(&amp; · &#39;)마다 글자 노드를 나눈다. 이웃한 글자 노드를 합쳐 jsdom과 같은 조각으로 읽는다
+	root.normalize();
 	const all = [...root.querySelectorAll('article.story')]
 		.map((el) => ({
 			story: parseStory(el),

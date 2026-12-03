@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { JSDOM } from 'jsdom';
+import { parseHTML } from 'linkedom';
 import { MysqlPrismaService } from 'src/prisma/mysql.service';
 import { AppException } from 'src/common/errors/app.exception';
 import { tagKey } from 'src/tags/tags';
 import { assertOwnFolder } from './folders.service';
 import { monthIndex } from './month-index';
 import { BulkHighlightsDto, CreateHighlightDto } from './dto/highlight.dto';
+
+/** 본문 HTML 읽기: 고르기 · 글자 · 속성만 쓰므로 jsdom보다 훨씬 가벼운 linkedom으로 (#342, ai-summary/newsletter-parse.ts와 같은 까닭) */
+const htmlDocument = (html: string) => parseHTML(html).document as unknown as Document;
 
 /** 문장의 공백을 하나로 (화면에서 고른 글은 줄바꿈 · 여러 칸이 섞여 온다) */
 export const normalizeText = (text: string) => text.replace(/\s+/g, ' ').trim();
@@ -18,7 +21,7 @@ export const normalizeText = (text: string) => text.replace(/\s+/g, ' ').trim();
  */
 export function sectionTitles(html: string | null) {
 	if (!html) return [];
-	const { document } = new JSDOM(html).window;
+	const document = htmlDocument(html);
 	return Array.from(document.querySelectorAll('.story')).map(
 		(story) => story.querySelector('h2')?.textContent?.replace(/\s+/g, ' ').trim() || null,
 	);
@@ -27,7 +30,7 @@ export function sectionTitles(html: string | null) {
 /** 본문 HTML에서 소식마다 사진 주소 (.story 차례, 사진이 없으면 null). 마이페이지 스크랩 블록을 소식 사진으로 */
 export function sectionImages(html: string | null) {
 	if (!html) return [];
-	const { document } = new JSDOM(html).window;
+	const document = htmlDocument(html);
 	return Array.from(document.querySelectorAll('.story')).map((story) => {
 		const src = story.querySelector('figure img')?.getAttribute('src') ?? '';
 		return /^https?:\/\//.test(src) ? src : null;
@@ -44,7 +47,7 @@ const keywordList = (value: Prisma.JsonValue | null | undefined) =>
  */
 export function sectionTags(html: string | null, keywords: string[]) {
 	if (!html) return [];
-	const { document } = new JSDOM(html).window;
+	const document = htmlDocument(html);
 	return Array.from(document.querySelectorAll('.story')).map((story) => {
 		const own = story.getAttribute('data-tags');
 		if (own)

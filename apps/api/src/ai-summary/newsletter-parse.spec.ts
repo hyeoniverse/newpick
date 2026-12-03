@@ -41,3 +41,20 @@ describe('parseNewsletterHtml: 소식 중요도 (#360 data-importance)', () => {
 		]);
 	});
 });
+
+describe('parseNewsletterHtml: 글자 조각 (linkedom으로 읽기, #342)', () => {
+	it('문자 참조(&amp; · &#39;)가 있어도 이어진 글은 한 조각, 강조(mark)만 따로', () => {
+		const { stories } = parseNewsletterHtml(
+			'<div class="newsletter"><article class="story"><h2>S&amp;P500 하락</h2><div class="body"><p>다우는 0.36%, S&amp;P500은 &#39;0.35%&#39; 내렸다. <mark>반도체</mark>는 버텼다.</p></div></article></div>',
+		);
+		expect(stories[0].heading).toBe('S&P500 하락');
+		expect(stories[0].blocks).toEqual([
+			{
+				type: 'body',
+				paragraphs: [
+					[{ text: "다우는 0.36%, S&P500은 '0.35%' 내렸다. " }, { text: '반도체', mark: true }, { text: '는 버텼다.' }],
+				],
+			},
+		]);
+	});
+});
