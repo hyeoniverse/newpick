@@ -87,7 +87,10 @@ export const breakingPrompt = (articles: BreakingInput[], sent: string[] = []) =
 		'- 애매하면 낮게 매깁니다. 대부분의 시간에는 9 이상이 하나도 없습니다.',
 		`- 9 이상인 사건만 최대 ${BREAKING_LIMITS.maxEvents}개 돌려줍니다. 없으면 빈 배열.`,
 		"- headline: 무슨 일이 일어났는지 40자 안팎의 신문 제목. 명사로 끝내고(…선포 · …발동 · …가결) 마침표 · 말머리([속보]) · '~했다' · '및'은 쓰지 않습니다. 예: 대통령, 비상계엄 선포",
-		"- reason: 왜 지금 모두가 알아야 하는지 한두 문장. 모든 문장을 '~합니다 · ~입니다'로 끝냅니다 ('~임 · ~함 · ~했다'는 쓰지 않음). 예: 헌정 질서가 멈춘 일이라 전 국민의 생활에 바로 영향을 줍니다.",
+		'- reason: 구독자에게 그대로 보이는 두 문장. 첫 문장은 무슨 일인지(누가 · 무엇을 · 어디서) 제목보다 조금 더 자세히, 둘째 문장은 왜 중요한지(생활 · 나라 · 정세에 주는 영향).',
+		"  · 점수 · 판정 같은 내부 판단은 쓰지 않습니다 ('속보로 분류합니다 · 속보로 판단합니다 · 속보 기준에 해당합니다' 금지).",
+		"  · 모든 문장을 '~합니다 · ~입니다'로 끝냅니다 ('~임 · ~함 · ~했다'는 쓰지 않음).",
+		'  · 예: 대통령이 오늘 밤 전국에 비상계엄을 선포했습니다. 헌정 질서가 멈춘 일이라 전 국민의 생활에 바로 영향을 줍니다.',
 		'- items: 그 사건을 다룬 기사 번호.',
 		'- 기사 제목에 있는 사실만 씁니다.',
 	].join('\n');
@@ -116,7 +119,11 @@ export const BREAKING_SCHEMA = {
 
 export type BreakingEvent = { score: number; headline: string; reason: string; articles: BreakingInput[] };
 
-/** 문장 끝의 '~임 · ~함 · ~했다' 같은 말투 → '~입니다 · ~합니다' (판정 모델이 말투를 섞어 쓴 것을 맞춘다) */
+/**
+ * 사용자에게 보이는 속보 설명으로 다듬기: 판정 말('…속보로 분류합니다')을 빼고(dropVerdict),
+ * 문장 끝의 '~임 · ~함 · ~했다' 같은 말투 → '~입니다 · ~합니다' (판정 모델이 말투를 섞어 쓴 것을 맞춘다).
+ * 저장할 때와 보여 줄 때 모두 거쳐, 예전에 저장된 속보도 바로 고쳐 보인다
+ */
 const ENDINGS: [RegExp, string][] = [
 	[/있음$/, '있습니다'],
 	[/없음$/, '없습니다'],
@@ -132,12 +139,37 @@ const ENDINGS: [RegExp, string][] = [
 	[/이다$/, '입니다'],
 	[/줌$/, '줍니다'],
 ];
+/**
+ * 판정 말: '…속보로 분류합니다 · 속보로 판단합니다 · 속보 기준에 해당합니다'처럼 우리가 속으로 따질 일을 사용자에게 보이지 않게.
+ * '…중대한 변수이므로 속보로 분류합니다'처럼 앞에 까닭이 붙어 있으면 까닭만 남겨 맺고('…중대한 변수입니다'), 판정 말뿐인 문장은 뺀다
+ */
+const VERDICT =
+	/속보\s*(로|에|의)?\s*(분류|판단|판정|선정|지정|보냅|보낸|알립|알린|발송|해당|가치|기준|점수|대상|요건)/;
+const BECAUSE: [RegExp, string][] = [
+	[/(있으므로|있기\s*때문에|있어서)$/, '있습니다'],
+	[/(없으므로|없기\s*때문에|없어서)$/, '없습니다'],
+	[/(하므로|하기\s*때문에|하여|해서)$/, '합니다'],
+	[/(되므로|되기\s*때문에|되어|돼서)$/, '됩니다'],
+	[/주므로$/, '줍니다'],
+	[/(이므로|이기\s*때문에|이라서|이어서|므로|기\s*때문에|라서)$/, '입니다'],
+];
+function dropVerdict(body: string) {
+	const at = body.search(VERDICT);
+	if (at < 0) return body;
+	const head = body
+		.slice(0, at)
+		.replace(/[\s,]+$/, '')
+		.trim();
+	const rule = BECAUSE.find(([pattern]) => pattern.test(head));
+	return rule ? head.replace(rule[0], rule[1]) : '';
+}
+
 export function politeReason(text: string) {
 	return text
 		.trim()
 		.split(/(?<=[.!?])\s+/)
 		.map((sentence) => {
-			const body = sentence.replace(/[.!?]+$/, '').trim();
+			const body = dropVerdict(sentence.replace(/[.!?]+$/, '').trim());
 			if (!body) return '';
 			if (/(니다|세요|까요)$/.test(body)) return `${body}.`;
 			const rule = ENDINGS.find(([pattern]) => pattern.test(body));
