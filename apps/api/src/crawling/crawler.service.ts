@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { JSDOM } from 'jsdom';
+import { parseHTML } from 'linkedom';
 import PQueue from '@esm2cjs/p-queue';
 
 const USER_AGENTS = [
@@ -13,7 +13,11 @@ const REQUEST_TIMEOUT = 30_000;
 /**
  * 크롤링에 필요한 HTTP 요청과 HTML 파싱.
  * 네이버 뉴스 섹션·기사 페이지는 필요한 내용이 서버에서 렌더링된 HTML에 들어 있어
- * 브라우저(puppeteer) 없이 fetch + jsdom으로 읽습니다.
+ * 브라우저(puppeteer) 없이 fetch + linkedom으로 읽습니다.
+ * jsdom이 아니라 linkedom인 까닭 (#342): 파싱은 메인 스레드를 막는 동기 작업이라, 매시 수집하는 몇 분 동안
+ * 운영 서버(CPU 1/8)에서 api 요청이 함께 수 초씩 밀렸다. 쓰는 것은 querySelector · textContent · getAttribute뿐이고,
+ * 기사 한 편(약 250KB) 파싱이 jsdom 35~46ms → linkedom 6~11ms(로컬)이며 뽑는 값은 같다. 메모리도 약 3분의 1.
+ * linkedom은 ~0.18.12로 묶는다: 0.18.13부터는 ESM 전용 css-select 7을 써서 Jest(CommonJS)가 읽지 못한다
  */
 @Injectable()
 export class CrawlerService {
@@ -45,6 +49,7 @@ export class CrawlerService {
 		}
 		const html = await response.text();
 		this.logger.debug(`Fetched ${url} (${html.length} chars)`);
-		return new JSDOM(html, { url }).window.document;
+		// linkedom은 상대 주소를 페이지 주소로 풀지 않는다. 네이버 기사 링크는 절대 주소라 상관없다 (여섯 분야 모두 jsdom과 같은 링크)
+		return parseHTML(html).document as unknown as Document;
 	}
 }
