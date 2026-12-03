@@ -1,11 +1,11 @@
-import { JSDOM } from 'jsdom';
+import { parseHTML } from 'linkedom';
 import { CrawlingService, LATEST_LIMIT, sectionLinks } from './crawling.service';
 
 const item = (kind: string, id: number, title = `기사 ${id}`) =>
 	`<li class="sa_item ${kind}"><a class="sa_text_title" href="https://n.news.naver.com/article/001/${id}"><strong class="sa_text_strong">${title}</strong></a></li>`;
 
-const page = (body: string) =>
-	new JSDOM(`<ul>${body}</ul>`, { url: 'https://news.naver.com/section/104' }).window.document;
+/** 운영과 같은 파서(linkedom, crawler.service)로 읽은 분야 첫 화면 */
+const page = (body: string) => parseHTML(`<ul>${body}</ul>`).document as unknown as Document;
 
 describe('분야 첫 화면 기사 목록', () => {
 	it('헤드라인에 더해 최신 기사 목록도 모은다 (새벽 · 주말 헤드라인이 그대로여도 새 기사가 들어오게)', () => {
