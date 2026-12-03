@@ -11,7 +11,7 @@ import { LuCircleAlert, LuMailOpen } from 'react-icons/lu';
 import Button from '@/components/common/Button';
 import Title from '@/components/common/Title';
 import Text from '@/components/common/Text';
-import Skeleton from '@/components/common/loader/Skeleton';
+import { SkeletonBlock } from '@/components/common/loader/Skeleton';
 import MailView from '@/components/common/MailView';
 
 const INTERESTS = CATEGORIES.slice(1);
@@ -84,7 +84,7 @@ export default function Trial() {
 						<div className="extra" />
 					</div>
 				) : isLoading ? (
-					<Skeleton />
+					<MailSkeleton />
 				) : isError ? (
 					<div className="info">
 						<span className="badge error">
@@ -129,6 +129,32 @@ export default function Trial() {
 					? `이 구성으로 구독하기 (${isAll ? '전체' : `${selected.length}개 분야`})`
 					: HOME.trial.pickCategory}
 			</Button>
+		</div>
+	);
+}
+
+/**
+ * 불러오는 동안 메일 자리: 받은 메일(MailView) 모양 그대로 보낸 사람 · 제목 줄과 본문 칸.
+ * 메일 칸 높이 안에 딱 맞고 넘치는 것은 잘라, 창 안이 스크롤되거나 아래 '구독하기' 단추와 겹치지 않게.
+ * 예전에는 목록용 카드 스켈레톤(180px × 4장)을 써서 칸보다 길어, 로딩 중에 창 안이 스크롤되고 단추가 그 위에 떴다
+ */
+function MailSkeleton() {
+	return (
+		<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden" aria-hidden data-testid="trial-loading">
+			<div className="flex shrink-0 items-center gap-3">
+				<SkeletonBlock $width="2.5rem" $height="2.5rem" $radius="50%" className="shrink-0" />
+				<div className="flex flex-1 flex-col gap-1.5">
+					<SkeletonBlock $width="5rem" $height="0.75rem" className="shrink-0" />
+					<SkeletonBlock $width="60%" $height="1.125rem" className="shrink-0" />
+				</div>
+			</div>
+			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden rounded-[8px] border border-solid border-border p-6">
+				<SkeletonBlock $width="40%" $height="1.5rem" className="shrink-0" />
+				<SkeletonBlock $height="9rem" $radius="8px" className="shrink-0" />
+				{Array.from({ length: 6 }).map((_, i) => (
+					<SkeletonBlock key={i} $width={i % 3 === 2 ? '70%' : '100%'} $height="0.875rem" className="shrink-0" />
+				))}
+			</div>
 		</div>
 	);
 }
