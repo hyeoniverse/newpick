@@ -3,7 +3,8 @@
  * @layer components에서 선택자 우선순위를 전과 같게 둔다
  */
 .np-legal {
-	--sticky-top: 5rem;
+	/* 속보 띠가 있으면 그 아래 (--np-breaking-band) */
+	--sticky-top: calc(5rem + var(--np-breaking-band, 0px));
 	max-width: 1024px;
 	margin: 0 auto;
 	padding: 3rem 0 6rem;

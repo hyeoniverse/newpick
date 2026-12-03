@@ -46,7 +46,8 @@ export default function MonthBar({
 		<div
 			ref={ref}
 			className={cx('np-mypage-month-bar-month-bar', 'month-bar', stuck && 'stuck')}
-			style={{ top, ['--page-w' as string]: `${pageWidth}px` }}
+			// 위에 붙는 속보 띠(components/common/Breaking.tsx가 --np-breaking-band를 알린다) 아래에 붙는다: 띠가 막대 윗부분을 가리지 않게
+			style={{ top: `calc(${top} + var(--np-breaking-band, 0px))`, ['--page-w' as string]: `${pageWidth}px` }}
 		>
 			{/* 달이 바뀌면 연도 · 월 글자는 숫자판처럼 넘어가고(아래로 보면 위로, 위로 보면 아래로), 날짜 줄은 흐려졌다 바뀐다 */}
 			<MonthPicker month={month} months={months} enter={enter} onJump={onJump} barRef={ref} />
