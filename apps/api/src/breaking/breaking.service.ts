@@ -72,11 +72,18 @@ export class BreakingService {
 			}));
 		if (!articles.length) return 0;
 
-		// 최근에 알린 속보: 판정 모델에 보여 주고(같은 소식은 빼고, 새로 일어난 일만), 판정 뒤에도 한 번 더 견준다
-		const recent = await this.prisma.breakingAlert.findMany({
-			where: { detectedAt: { gte: new Date(Date.now() - BREAKING_LIMITS.dedupeHours * HOUR) } },
-			select: { headline: true, articles: true },
-		});
+		// 최근에 알린 속보: 판정 모델에 번호를 붙여 보여 주고(같은 소식은 빼고, 새로 일어난 일만, 같은 사건이 이어지면 그 번호로 잇게),
+		// 판정 뒤에도 dedupeHours 안의 것과 한 번 더 견준다
+		const sent = (
+			await this.prisma.breakingAlert.findMany({
+				where: { detectedAt: { gte: new Date(Date.now() - BREAKING_LIMITS.threadDays * 24 * HOUR) } },
+				select: { id: true, threadId: true, headline: true, articles: true, detectedAt: true },
+				orderBy: { detectedAt: 'desc' },
+				take: BREAKING_LIMITS.threadAlerts,
+			})
+		).reverse();
+		const dedupeSince = Date.now() - BREAKING_LIMITS.dedupeHours * HOUR;
+		const recent = sent.filter((r) => r.detectedAt.getTime() >= dedupeSince);
 		let events: BreakingEvent[];
 		try {
 			// 오픈 모델(무료)이 먼저, 안 되면 하루 예산 안에서 Claude로: 속보를 놓치지 않게
@@ -86,12 +93,12 @@ export class BreakingService {
 				system: BREAKING_SYSTEM,
 				prompt: breakingPrompt(
 					articles,
-					recent.map((r) => r.headline),
+					sent.map((r) => ({ headline: cleanHeadline(r.headline), day: kstDay(r.detectedAt) })),
 				),
 				schema: BREAKING_SCHEMA,
 				maxTokens: 800,
 			});
-			events = eventsFrom(JSON.parse(text), articles);
+			events = eventsFrom(JSON.parse(text), articles, sent.length);
 		} catch (error) {
 			this.logger.warn(`속보 판정 실패 (이번 회차는 건너뜀): ${(error as Error).message}`);
 			return 0;
@@ -109,6 +116,8 @@ export class BreakingService {
 				sendAt: scheduled ? sendAt : null,
 				score: e.score,
 				headline: e.headline,
+				// 같은 사건의 앞선 속보가 있으면 그 사건(맨 처음 속보)으로 잇는다. 없으면 null: 이 속보가 사건의 처음
+				threadId: e.follows === null ? null : (sent[e.follows].threadId ?? sent[e.follows].id),
 				reason: e.reason,
 				articles: e.articles.map(({ title, link, source, image }) => ({
 					title,
@@ -338,8 +347,13 @@ const noticeOf = (row: BreakingRow): BreakingNotice => {
 		articles,
 		detectedAt: row.detectedAt.toISOString(),
 		image: articles.find((a) => a.image)?.image ?? null,
+		thread: row.threadId ?? row.id,
 	};
 };
+
+/** '12월 2일' (KST): 판정 모델에 보여 주는 이미 알린 속보의 날 */
+const kstDay = (date: Date) =>
+	new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(date);
 
 const escape = (text: string) =>
 	text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

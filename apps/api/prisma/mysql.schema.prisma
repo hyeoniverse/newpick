@@ -542,6 +542,8 @@ model BreakingAlert {
   recipients   Int       @default(0)
   /// 밤에 나가 '밤에도 바로 받기'를 끈 사람에게는 아직 안 보냄: 아침 7시에 보낸다
   nightPending Boolean   @default(false)
+  /// 같은 사건의 맨 처음 속보 id (판정 모델이 이어지는 소식이라고 한 것). null이면 이 속보가 사건의 처음. 지난 속보 화면이 사건별로 묶는다
+  threadId     Int?
 
   @@index([detectedAt])
   @@index([status, sendAt])

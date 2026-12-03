@@ -4,10 +4,11 @@ import { notFound } from 'next/navigation';
 import { BREAKING } from '@/copy';
 import { ROUTES } from '@/constants/routes';
 import { DEFAULT_OG_IMAGE } from '@/constants/site';
-import { fetchBreakingItem } from '@/api/edition';
+import { fetchBreakingArchive, fetchBreakingItem } from '@/api/edition';
 import { Articles, Label } from '@/components/common/Breaking';
 import Image from '@/components/common/Image';
 import { cx } from '@/styles/tw';
+import { Timeline } from '../_components/BreakingThreads';
 import { kstDateTime } from '../time';
 
 const COPY = BREAKING.archive;
@@ -32,10 +33,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 	};
 }
 
-/** 속보 하나 (메일의 '뉴픽에서 보기'): 사진 · 속보 · 시각 · 사건 · 이유 · 관련 기사 */
+/** 속보 하나 (메일의 '뉴픽에서 보기'): 사진 · 속보 · 시각 · 사건 · 이유 · 같은 사건의 흐름 · 관련 기사 */
 export default async function BreakingPage({ params }: Params) {
-	const item = await load((await params).id);
+	const [item, archive] = await Promise.all([
+		load((await params).id),
+		// 같은 사건의 다른 속보 (지난 속보 목록과 같은 응답, 1분 캐시). 못 읽으면 흐름만 빼고 보인다
+		fetchBreakingArchive().catch(() => []),
+	]);
 	if (!item) notFound();
+	const flow = archive.filter((alert) => alert.thread === item.thread);
 	return (
 		<article className="flex w-full flex-col gap-8 py-12 mobile:py-8">
 			<div className="flex flex-col gap-4">
@@ -66,6 +72,12 @@ export default async function BreakingPage({ params }: Params) {
 					/>
 				)}
 				<div className="order-1 flex flex-col gap-6 mobile:order-2">
+					{flow.length > 1 && (
+						<section className="flex flex-col gap-3">
+							<h2 className="m-0 text-medium font-bold">{COPY.flow}</h2>
+							<Timeline alerts={flow} current={item.id} />
+						</section>
+					)}
 					<section className="flex flex-col gap-2">
 						<h2 className="m-0 text-medium font-bold">{COPY.articles}</h2>
 						<Articles notice={item} />

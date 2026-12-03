@@ -52,6 +52,8 @@ export type BreakingNotice = Pick<
 > & {
   /** 홈 큰 속보 칸의 사진: 관련 기사 가운데 사진이 있는 첫 기사의 것 (없으면 null) */
   image: string | null;
+  /** 사건: 같은 사건의 속보는 같은 값 (맨 처음 속보의 id). 지난 속보 화면이 사건별로 묶는다 */
+  thread: number;
 };
 
 /** 지난 속보 (사이트 /breaking): 나간 속보. 메일의 '사이트에서 보기'도 여기로 */

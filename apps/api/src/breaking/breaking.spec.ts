@@ -41,6 +41,21 @@ describe('속보 판정 규칙', () => {
 		expect(eventsFrom({ nope: 1 }, articles)).toEqual([]);
 	});
 
+	it('follows: 보여 준 이미 알린 속보 번호(S1부터)일 때만 그 자리로, 0 · 없는 번호 · 빠지면 새 사건(null)', () => {
+		const follows = (value: unknown) =>
+			eventsFrom(
+				{ events: [{ score: 10, headline: '계엄 해제', reason: '', items: [1], follows: value }] },
+				articles,
+				2,
+			)[0].follows;
+		expect(follows(1)).toBe(0);
+		expect(follows(2)).toBe(1);
+		expect(follows(0)).toBeNull();
+		expect(follows(3)).toBeNull();
+		expect(follows(undefined)).toBeNull();
+		expect(follows('x')).toBeNull();
+	});
+
 	it('프롬프트: 기준을 아주 엄격하게, 애매하면 낮게, 대부분은 하나도 없다', () => {
 		const prompt = breakingPrompt(articles);
 		expect(prompt).toContain('[1] (정치) 대통령 비상계엄 선포');
@@ -132,10 +147,14 @@ describe('BreakingService', () => {
 			images,
 			publishedAt: kstStamp(new Date(Date.now() - minutesAgo * 60_000)),
 		}) as never;
-	const setup = (recent: { headline: string; articles: unknown }[] = []) => {
+	/** 최근에 알린 속보 (새것부터). 번호 · 사건 · 알린 때는 없으면 채운다 */
+	type Recent = { headline: string; articles: unknown; id?: number; threadId?: number | null; detectedAt?: Date };
+	const setup = (recent: Recent[] = []) => {
 		const prisma = {
 			breakingAlert: {
-				findMany: jest.fn().mockResolvedValue(recent),
+				findMany: jest
+					.fn()
+					.mockResolvedValue(recent.map((r, i) => ({ id: 100 - i, threadId: null, detectedAt: new Date(), ...r }))),
 				createMany: jest.fn().mockResolvedValue({ count: 1 }),
 				updateMany: jest.fn().mockResolvedValue({ count: 1 }),
 				findUnique: jest.fn(),
@@ -214,8 +233,52 @@ describe('BreakingService', () => {
 		await service.detect([news(1, '국회, 계엄 해제 요구안 가결')]);
 		const prompt: string = ai.generate.mock.calls[0][0].prompt;
 		expect(prompt).toContain('이미 알린 속보');
-		expect(prompt).toContain('- 대통령, 비상계엄 선포');
+		expect(prompt).toMatch(/\[S1\] \(\d+월 \d+일\) 대통령, 비상계엄 선포/);
 		expect(prompt).toContain('새로 일어난 일');
+	});
+
+	it(`같은 사건이 이어지는 소식이면 그 사건으로 잇는다: 최근 ${BREAKING_LIMITS.threadDays}일 속보를 오래된 것부터 S1 · S2로 보여 주고, follows가 가리킨 속보의 사건(맨 처음 속보)을 남긴다`, async () => {
+		const days = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
+		const { prisma, ai, service } = setup([
+			// 새것부터 (DB에서 읽은 순서)
+			{ id: 52, threadId: 44, headline: '김정은 탑승 열차 베이징 도착', articles: [], detectedAt: days(1) },
+			{ id: 44, threadId: null, headline: '김정은 평양 출발', articles: [], detectedAt: days(3) },
+		]);
+		ai.generate.mockResolvedValue(
+			judged([
+				{ score: 10, headline: '북중 정상회담 개최', reason: '', items: [1], follows: 2 },
+				{ score: 9, headline: '전국 휴교령', reason: '', items: [2], follows: 0 },
+			]),
+		);
+		ai.embed.mockResolvedValue([
+			[1, 0, 0],
+			[0, 1, 0],
+			[0, 0, 1],
+		]);
+		await service.detect([news(1, '북중 정상회담'), news(2, '휴교령')]);
+		const { where, take } = prisma.breakingAlert.findMany.mock.calls[0][0];
+		expect(Date.now() - where.detectedAt.gte.getTime()).toBeCloseTo(
+			BREAKING_LIMITS.threadDays * 24 * 60 * 60 * 1000,
+			-4,
+		);
+		expect(take).toBe(BREAKING_LIMITS.threadAlerts);
+		const prompt: string = ai.generate.mock.calls[0][0].prompt;
+		expect(prompt.indexOf('[S1]')).toBeLessThan(prompt.indexOf('[S2]'));
+		expect(prompt).toMatch(/\[S1\] .*김정은 평양 출발/);
+		expect(prompt).toMatch(/\[S2\] .*김정은 탑승 열차 베이징 도착/);
+		expect(prompt).toContain('follows');
+		// S2(52)는 44의 사건이라 44로 잇는다. 새 사건은 null
+		expect(
+			prisma.breakingAlert.createMany.mock.calls[0][0].data.map((d: { headline: string; threadId: number | null }) => [
+				d.headline,
+				d.threadId,
+			]),
+		).toEqual([
+			['북중 정상회담 개최', 44],
+			['전국 휴교령', null],
+		]);
+		// 같은 소식인지 견주는 것은 dedupeHours 안의 것만 (사흘 전 44는 빼고 52만)
+		expect(ai.embed.mock.calls[0][0]).toEqual(['북중 정상회담 개최', '전국 휴교령', '김정은 탑승 열차 베이징 도착']);
 	});
 
 	it(`기준을 넘는 사건은 ${BREAKING_LIMITS.holdMinutes}분 뒤 발송 예정으로 남긴다 (오픈 모델 먼저, Claude로 넘길 수 있게)`, async () => {
@@ -355,8 +418,21 @@ describe('BreakingService', () => {
 			{ id: 3, headline: 'h', reason: '큰 일입니다.', articles: [], detectedAt: now },
 		]);
 		expect(await service.archive(now)).toEqual([
-			{ id: 3, headline: 'h', reason: '큰 일입니다.', articles: [], detectedAt: now.toISOString(), image: null },
+			{
+				id: 3,
+				headline: 'h',
+				reason: '큰 일입니다.',
+				articles: [],
+				detectedAt: now.toISOString(),
+				image: null,
+				thread: 3,
+			},
 		]);
+		// 이어지는 속보는 그 사건(맨 처음 속보)의 번호
+		prisma.breakingAlert.findMany.mockResolvedValueOnce([
+			{ id: 7, threadId: 3, headline: 'h', reason: '', articles: [], detectedAt: now },
+		]);
+		expect((await service.archive(now))[0].thread).toBe(3);
 		expect(prisma.breakingAlert.findMany.mock.calls[0][0].where.OR).toEqual([
 			{ status: 'sent' },
 			{ status: 'scheduled', sendAt: { lte: now } },
