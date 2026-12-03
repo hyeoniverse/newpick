@@ -19,10 +19,10 @@ const story = (key: string): TimelineStory => ({
 });
 
 describe('휴대폰 이어지는 소식: 스크롤에 따라 접고 펼치기', () => {
-	it('화면 가운데 선이 지나가는 사건만 펼치고 나머지는 가장 새 소식만 (접힌 지난 소식은 읽히지 않게, 날짜 옆에 지난 소식 수)', () => {
-		// 화면 높이 800 → 선은 400. 사건마다 150씩: a 200~350, b 350~500, c 500~650
+	it('처음엔 모두 접혀 있고, 화면 60% 높이 선이 지나가는 사건 하나만 펼친다 (접힌 지난 소식은 읽히지 않게, 날짜 옆에 지난 소식 수). 다른 사건이 펼쳐지면 앞 사건은 접히고, 다시 위로 올라가 목록이 선에 닿지 않으면 모두 접힌다. 다 지나가면 마지막 사건은 펼친 채로', () => {
+		// 화면 높이 800 → 선은 480. 사건마다 150씩: a 300~450, b 450~600, c 600~750
 		vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
-		const tops: Record<string, number> = { a: 200, b: 350, c: 500 };
+		const tops: Record<string, number> = { a: 300, b: 450, c: 600 };
 		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
 			const top = tops[this.querySelector('[data-topic]')?.textContent?.slice(1) ?? ''] ?? 0;
 			return { top, bottom: top + 150, height: 150, left: 0, right: 0, width: 0, x: 0, y: top } as DOMRect;
@@ -30,19 +30,39 @@ describe('휴대폰 이어지는 소식: 스크롤에 따라 접고 펼치기', 
 		const { container } = render(<ContinuingTimeline stories={[story('a'), story('b'), story('c')]} />);
 		const open = () => [...container.querySelectorAll('[data-continuing]')].map((li) => li.getAttribute('data-open'));
 		expect(open()).toEqual(['false', 'true', 'false']);
-		const a = container.querySelectorAll('[data-continuing]')[0];
-		expect(a.querySelector('ol > li')?.getAttribute('aria-hidden')).toBe('true');
-		expect(a.querySelector('ol > li:last-child')?.textContent).toContain('지난 소식 1개');
+		const c = container.querySelectorAll('[data-continuing]')[2];
+		expect(c.querySelector('ol > li')?.getAttribute('aria-hidden')).toBe('true');
+		expect(c.querySelector('ol > li:last-child')?.textContent).toContain('지난 소식 1개');
 
-		// 더 내려 c가 선에 걸리면 c가 펼쳐지고 b는 접힌다
-		Object.assign(tops, { a: -100, b: 50, c: 300 });
+		// 더 내려 c가 선에 닿으면 c가 펼쳐지고 b는 접힌다
+		Object.assign(tops, { a: 100, b: 250, c: 400 });
+		// 프레임은 테스트가 한 번씩 넘긴다 (스크롤 → 다음 프레임에 고름)
+		let queue: FrameRequestCallback[] = [];
 		vi.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) => {
-			fn(0);
-			return 1;
+			queue.push(fn);
+			return queue.length;
 		});
-		act(() => {
-			window.dispatchEvent(new Event('scroll'));
-		});
+		vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+		const scroll = () =>
+			act(() => {
+				window.dispatchEvent(new Event('scroll'));
+				const frame = queue;
+				queue = [];
+				frame.forEach((fn) => fn(0));
+			});
+		scroll();
+		expect(open()).toEqual(['false', 'false', 'true']);
+		// 다시 올라가 a에 선이 걸리면 a만 펼친다
+		Object.assign(tops, { a: 400, b: 550, c: 700 });
+		scroll();
+		expect(open()).toEqual(['true', 'false', 'false']);
+		// 목록이 아직 선에 닿지 않으면(처음처럼) 모두 접힌다
+		Object.assign(tops, { a: 600, b: 750, c: 900 });
+		scroll();
+		expect(open()).toEqual(['false', 'false', 'false']);
+		// 목록을 다 지나가면 마지막 사건은 펼친 채로
+		Object.assign(tops, { a: -200, b: -50, c: 100 });
+		scroll();
 		expect(open()).toEqual(['false', 'false', 'true']);
 	});
 });

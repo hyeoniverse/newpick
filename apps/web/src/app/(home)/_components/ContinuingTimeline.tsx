@@ -28,29 +28,30 @@ export type TimelineStory = {
 	steps: TimelineStep[];
 };
 
-/** 읽는 선: 화면 위에서 이만큼 내려온 높이 */
-const READING_LINE = 0.5;
+/** 펼치는 선: 화면 위에서 이만큼 내려온 높이. 이 선이 지나가는 사건을 펼친다 (가운데보다 조금 아래라, 사건이 올라오면 곧 열린다) */
+const REVEAL_LINE = 0.6;
+/** 펼칠 때 지난 소식이 하나씩 차례로 나타나는 간격 (ms) */
+const STAGGER_MS = 70;
+/** 위 사건이 접히는 동안 스크롤을 되돌려 주는 시간 (ms): 접는 애니메이션(0.3초)보다 넉넉히 */
+const HOLD_MS = 600;
 
 /**
- * 펼칠 사건: 읽는 선(화면 가운데)이 지나가는 사건 (선이 목록 위면 첫 사건, 아래면 마지막 사건).
- * 가운데 띠나 '위 끝이 선을 넘은 마지막 것'으로 고르면 접힌 사건이 짧아 둘이 함께 걸려, 가운데 있는 것 대신 아래 것이 열렸다.
- * 펼쳐도 아래로만 늘어나고 위 사건이 접히면 함께 올라가므로, 선이 지나가는 사건은 흔들리지 않는다.
- * 그리기 전(서버 · 테스트)에는 모두 펼친 채로 둔다
+ * 펼칠 사건 하나: 펼치는 선이 지나가는 사건. 선이 아직 목록에 닿지 않았으면 하나도 펼치지 않고(-1), 다 지나갔으면 마지막 사건을 펼친 채로 둔다.
+ * 처음(서버에서 그린 화면 포함)에는 모두 접혀 있다
  */
-function useReadingIndex(count: number) {
+function useRevealIndex(count: number) {
 	const refs = useRef<(HTMLElement | null)[]>([]);
-	const [active, setActive] = useState<number | null>(null);
+	const [active, setActive] = useState(-1);
 	useEffect(() => {
 		let frame = 0;
 		const pick = () => {
 			frame = 0;
-			const line = window.innerHeight * READING_LINE;
-			let index = 0;
-			refs.current.slice(0, count).forEach((el, i) => {
-				if (el && el.getBoundingClientRect().top <= line) index = i;
-			});
-			// 위 끝이 선을 넘은 마지막 사건이 곧 선이 지나가는 사건 (사건 사이에 틈이 없다)
-			setActive(index);
+			const line = window.innerHeight * REVEAL_LINE;
+			const rects = refs.current.slice(0, count).map((el) => el?.getBoundingClientRect());
+			const index = rects.findIndex((rect) => rect && rect.top <= line && line < rect.bottom);
+			// 목록을 다 지나갔으면 마지막 사건은 펼친 채로 (선 위에서 접히면 아래 칸이 끌려 올라간다)
+			const passed = (rects.at(-1)?.bottom ?? Infinity) <= line;
+			setActive(index >= 0 ? index : passed ? count - 1 : -1);
 		};
 		const onScroll = () => {
 			if (!frame) frame = window.requestAnimationFrame(pick);
@@ -64,16 +65,51 @@ function useReadingIndex(count: number) {
 			if (frame) window.cancelAnimationFrame(frame);
 		};
 	}, [count]);
-	return { refs, isOpen: (i: number) => active === null || i === active };
+	useHoldPosition(refs, active);
+	return { refs, isOpen: (i: number) => i === active };
+}
+
+/**
+ * 내려가다 아래 사건이 펼쳐지면 위 사건이 접히며 그만큼 화면이 끌려 올라간다. 접히는 동안 매 프레임 위 사건들 높이가 줄어든 만큼
+ * 스크롤을 되돌려, 펼쳐지는 사건이 제자리에 있게 한다 (사용자가 스크롤한 만큼은 건드리지 않는다: 높이 변화만 되돌린다).
+ * 브라우저의 스크롤 고정(overflow-anchor)이 겹쳐 두 번 되돌리지 않게 그동안은 끈다. 올라갈 때는 아래 사건이 접혀 위가 그대로라 할 일이 없다
+ */
+function useHoldPosition(refs: React.RefObject<(HTMLElement | null)[]>, active: number) {
+	useEffect(() => {
+		if (active <= 0) return;
+		const root = document.documentElement;
+		const above = () => refs.current.slice(0, active).reduce((sum, el) => sum + (el?.offsetHeight ?? 0), 0);
+		let last = above();
+		const until = performance.now() + HOLD_MS;
+		let frame = 0;
+		root.style.overflowAnchor = 'none';
+		const tick = () => {
+			const now = above();
+			if (now !== last) {
+				window.scrollBy({ top: now - last, behavior: 'instant' });
+				last = now;
+			}
+			if (performance.now() < until) frame = window.requestAnimationFrame(tick);
+			else root.style.overflowAnchor = '';
+		};
+		frame = window.requestAnimationFrame(tick);
+		return () => {
+			window.cancelAnimationFrame(frame);
+			root.style.overflowAnchor = '';
+		};
+	}, [refs, active]);
 }
 
 /**
  * 휴대폰 이어지는 소식: 사건마다 한 묶음. 위 줄에 소재 태그와 분야 · 며칠째, 그 아래 소식들을 오래된 것부터 세로 실선으로 잇는다.
- * 스크롤해서 읽는 선(화면 55% 높이)을 마지막으로 넘은 사건만 지난 소식까지 펼치고(높이가 스르륵 열리며 나타남), 나머지는 가장 새 소식만 남기고 접는다
- * (접혀 있을 때는 날짜 옆에 '지난 소식 n개'). 가장 새 소식은 채운 점 · 굵은 제목 · 새로 나온 것. 움직임 줄이기면 애니메이션 없이 바로 바뀐다
+ * 처음에는 모두 가장 새 소식만 남기고 접혀 있고(날짜 옆에 '지난 소식 n개'), 스크롤해 펼치는 선(화면 60% 높이)이 지나가는 사건 하나만 지난 소식까지 펼친다.
+ * 다른 사건이 펼쳐지면 앞 사건은 접힌다 (목록을 다 지나간 뒤에는 마지막 사건을 펼친 채로).
+ * 위 사건이 접히는 만큼은 스크롤을 되돌려 화면이 튀지 않게 한다 (useHoldPosition).
+ * 펼칠 때는 0.45초 동안 빠르게 열리다 부드럽게 멈추고 지난 소식이 위에서부터 차례로 나타나며, 접을 때는 0.3초로 짧게.
+ * 가장 새 소식은 채운 점 · 굵은 제목 · 새로 나온 것. 움직임 줄이기면 애니메이션 없이 바로 바뀐다
  */
 export default function ContinuingTimeline({ stories }: { stories: TimelineStory[] }) {
-	const { refs, isOpen } = useReadingIndex(stories.length);
+	const { refs, isOpen } = useRevealIndex(stories.length);
 	return (
 		<ul className="m-0 hidden list-none flex-col p-0 mobile:flex" aria-label={COPY.continuing}>
 			{stories.map((story, s) => {
@@ -108,9 +144,15 @@ export default function ContinuingTimeline({ stories }: { stories: TimelineStory
 									<li
 										key={step.key}
 										className={cx(
-											'group grid transition-[grid-template-rows,opacity] duration-500 ease-out motion-reduce:transition-none',
+											'group grid transition-[grid-template-rows,opacity] motion-reduce:transition-none',
+											// 펼칠 때: 빠르게 열리다 부드럽게 멈춤 · 접을 때: 짧게
+											open
+												? 'duration-450 ease-[cubic-bezier(0.22,1,0.36,1)]'
+												: 'duration-300 ease-[cubic-bezier(0.4,0,1,1)]',
 											isLatest || open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
 										)}
+										// 펼칠 때만 위 소식부터 차례로 (접을 때는 한꺼번에)
+										style={{ transitionDelay: open && !isLatest ? `${i * STAGGER_MS}ms` : '0ms' }}
 										aria-hidden={!isLatest && !open ? true : undefined}
 									>
 										{/* 점 · 실선은 안쪽에: 접히면 함께 숨는다 (아래 여백은 링크에 둔다. 이 상자에 두면 접혀도 여백만큼 남는다). 실선은 첫 소식은 점에서, 마지막 소식은 점까지 (펼쳤을 때만) */}
