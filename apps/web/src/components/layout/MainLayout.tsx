@@ -37,7 +37,9 @@ export default function Layout({ children, contactEmail }: Props) {
 	return (
 		<div
 			className={[
-				'mx-auto flex h-screen w-full flex-col overflow-x-clip pt-[var(--header-height)] [transition:padding-top_0.3s_ease]',
+				// 위 여백은 머리글 높이로 늘 같게: 머리글은 접힐 때 위로 비켜나기만 한다(transform).
+				// 예전에는 여백도 3rem ↔ 0으로 0.3초 동안 바꿔, 접고 펼 때마다 페이지 전체가 48px씩 끌려 올라가고 내려와 매끄럽지 않았다
+				'mx-auto flex h-screen w-full flex-col overflow-x-clip pt-12',
 				// 좌우 여백: 늘 2.5rem(휴대폰 1rem). 내용 폭(1024px)은 여백 안쪽이라, 1024px 근처 화면에서도 가장자리에 붙거나 잘리지 않는다
 				'[&_footer_.footer]:px-10 [&_footer_.footer]:py-0 [&_header]:px-10 [&_header]:py-0 [&_main]:px-10 [&_main]:py-0',
 				'mobile:[&_footer_.footer]:px-4 mobile:[&_header]:px-4 mobile:[&_main]:px-4',
