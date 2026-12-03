@@ -3,6 +3,7 @@ import { SpeedInsights } from '@vercel/speed-insights/next';
 import { ArticleDetail as IArticleDetail, ArticleSummary as IArticleSummary } from '@/types/article';
 import { fetchTrendList } from '@/api/article';
 import { fetchContactEmail } from '@/api/contact';
+import { fetchBreakingLatestOnServer } from '@/api/edition';
 import { parseArticles } from '@/utils/parseArticles';
 import { COOKIES, STORAGE_KEYS } from '@/constants/storage';
 import { DEFAULT_OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '@/constants/site';
@@ -57,16 +58,17 @@ export default async function RootLayout({
 	children: React.ReactNode;
 }>) {
 	// 요청 쿠키를 읽지 않아 모든 페이지를 정적으로 만들 수 있습니다. 로그인 사용자는 브라우저에서 조회합니다.
-	// 트렌드는 10분간 캐시됩니다.
+	// 트렌드는 10분간, 속보 띠는 1분간 캐시됩니다 (속보 때문에 정적 페이지는 방문이 있으면 1분마다 다시 만들어진다).
 	let parsedTrends: IArticleSummary[] = [];
 	const contactPromise = fetchContactEmail();
+	const breakingPromise = fetchBreakingLatestOnServer();
 	try {
 		const trends: IArticleDetail[] = await fetchTrendList();
 		parsedTrends = parseArticles(trends);
 	} catch (error) {
 		console.error(error);
 	}
-	const contactEmail = await contactPromise;
+	const [contactEmail, breaking] = await Promise.all([contactPromise, breakingPromise]);
 
 	return (
 		<html lang="ko" suppressHydrationWarning>
@@ -78,7 +80,7 @@ export default async function RootLayout({
 				<link rel="preconnect" href={IMAGE_URL} />
 			</head>
 			<body>
-				<Providers initialTrends={parsedTrends}>
+				<Providers initialTrends={parsedTrends} initialBreaking={breaking}>
 					<Layout contactEmail={contactEmail}>{children}</Layout>
 					<ToastContainer />
 					<ModalContainer />

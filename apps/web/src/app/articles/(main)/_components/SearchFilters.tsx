@@ -123,9 +123,10 @@ export default function SearchFilters() {
 							);
 						})}
 					</div>
-					{/* 태그 줄은 최근 자주 나온 것만. 나머지는 태그 전체 화면에서 */}
+					{/* 태그 줄은 최근 자주 나온 것만. 나머지는 태그 전체 화면에서.
+					    보이는 글자는 '전체 보기'로 두고, 링크 이름은 '태그 전체 보기' (#342: 무엇을 보는지 모르는 링크라 SEO 감점) */}
 					<Link href={ROUTES.tags} className="tags-all">
-						전체 보기
+						<span className="sr-only">태그 </span>전체 보기
 					</Link>
 				</div>
 			)}

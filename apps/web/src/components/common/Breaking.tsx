@@ -49,6 +49,27 @@ const writeDismissed = (ids: number[]) => {
 
 const minutesSince = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / MINUTE));
 
+/**
+ * 몇 분 전: 브라우저에 붙은 뒤에만 (그 전에는 null). 띠는 서버에서 그린 HTML에 들어 있는데(#342),
+ * 서버가 그린 때와 브라우저 시각이 달라 바로 세면 하이드레이션이 어긋난다
+ */
+function useMinutesSince(iso: string | undefined) {
+	const [mounted, setMounted] = useState(false);
+	useEffect(() => setMounted(true), []);
+	return mounted && iso ? minutesSince(iso) : null;
+}
+
+/**
+ * 그리기 전에 (띠 바로 뒤에서 돈다): 이 브라우저에서 닫은 속보면 숨기고, 아니면 접힌 띠 높이를 페이지에 알린다.
+ * 하이드레이션을 기다리면 그 사이 첫 화면 패널 · 위에 붙는 막대가 띠 높이 없이 그려졌다가 밀렸다
+ */
+const bandScript = (id: number, closable: boolean) =>
+	`(function(){try{var b=document.currentScript.previousElementSibling;${
+		closable
+			? `var d=JSON.parse(localStorage.getItem('${DISMISSED_KEY}')||'[]');if(Array.isArray(d)&&d.indexOf(${id})>=0){b.style.display='none';return}`
+			: ''
+	}document.documentElement.style.setProperty('--np-breaking-band',b.querySelector('button').offsetHeight+'px')}catch(e){}})()`;
+
 /** '속보' 표시: 빨강은 천천히 깜빡이는 점에만 (띠 · 칸 전체를 빨갛게 하면 사이트 색과 따로 논다). 지난 속보 화면도 쓴다 */
 export function Label({ minutes }: { minutes?: number }) {
 	return (
@@ -82,6 +103,7 @@ export function Articles({ notice }: { notice: BreakingNotice }) {
  */
 export function BreakingCard() {
 	const data = useBreaking();
+	const minutes = useMinutesSince(data?.detectedAt);
 	if (!data) return null;
 	const first = data.articles[0];
 	return (
@@ -105,7 +127,7 @@ export function BreakingCard() {
 				</a>
 			)}
 			<div className="flex min-w-0 flex-col gap-3">
-				<Label minutes={minutesSince(data.detectedAt)} />
+				<Label minutes={minutes ?? undefined} />
 				<h2 className="m-0 text-[2rem] leading-tight font-bold break-keep mobile:text-[1.5rem]">{data.headline}</h2>
 				{data.reason && <p className="m-0 leading-relaxed text-sub-text">{data.reason}</p>}
 				<Articles notice={data} />
@@ -125,9 +147,14 @@ export function BreakingCard() {
  */
 export default function BreakingBand({ closable = false }: { closable?: boolean }) {
 	const [open, setOpen] = useState(false);
-	// 다른 페이지에서 닫은 속보 (이 브라우저에만 기억). 메인에서는 닫을 수 없어 늘 보인다
-	const [dismissed, setDismissed] = useState<number[]>(() => (closable ? readDismissed() : []));
+	// 다른 페이지에서 닫은 속보 (이 브라우저에만 기억). 메인에서는 닫을 수 없어 늘 보인다.
+	// 서버 HTML과 같게 처음에는 비워 두고 붙은 뒤에 읽는다 (그 전에는 bandScript가 숨겨 둔다)
+	const [dismissed, setDismissed] = useState<number[]>([]);
+	useEffect(() => {
+		if (closable) setDismissed(readDismissed());
+	}, [closable]);
 	const data = useBreaking();
+	const minutes = useMinutesSince(data?.detectedAt);
 	const row = useRef<HTMLButtonElement>(null);
 
 	// 접힌 띠의 높이를 페이지에 알린다: 메인 첫 화면 패널은 그만큼 줄어 제목 · 설명이 밀려 내려가지 않고 (home.css),
@@ -148,7 +175,6 @@ export default function BreakingBand({ closable = false }: { closable?: boolean 
 	}, [data?.id, dismissed]);
 
 	if (!data || dismissed.includes(data.id)) return null;
-	const minutes = minutesSince(data.detectedAt);
 	const close = () => {
 		const next = [...dismissed, data.id].slice(-DISMISSED_KEEP);
 		setDismissed(next);
@@ -163,61 +189,64 @@ export default function BreakingBand({ closable = false }: { closable?: boolean 
 	};
 
 	return (
-		<div
-			className={cx(
-				// 띠는 내용 너비 그대로 두고 바탕색만 양옆 화면 끝까지 칠한다 (100vw로 펼치면 스크롤 막대 폭만큼 밀린다)
-				'sticky top-(--header-height,0px) z-(--np-z-sticky) bg-text text-background [transition:top_0.3s_ease]',
-				'shadow-[0_0_0_100vmax_var(--color-text)] [clip-path:inset(0_-100vmax)]',
-			)}
-			data-track-section="home-breaking-band"
-		>
-			<div className="flex flex-col">
-				<div className="flex items-center gap-2">
-					<button
-						ref={row}
-						type="button"
-						aria-expanded={open}
-						onClick={toggle}
-						className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent py-3 text-left text-medium text-inherit"
-					>
-						<Label />
-						<strong className="min-w-0 flex-1 truncate font-bold">{data.headline}</strong>
-						<span className="shrink-0 text-small opacity-75">{COPY.ago(minutes)}</span>
-						<span className="flex shrink-0 items-center gap-1 text-small font-semi-bold">
-							<span className="mobile:hidden">{open ? COPY.less : COPY.more}</span>
-							<LuChevronDown aria-hidden className={cx('transition-transform duration-300', open && 'rotate-180')} />
-						</span>
-					</button>
-					{closable && (
+		<>
+			<div
+				className={cx(
+					// 띠는 내용 너비 그대로 두고 바탕색만 양옆 화면 끝까지 칠한다 (100vw로 펼치면 스크롤 막대 폭만큼 밀린다)
+					'sticky top-(--header-height,0px) z-(--np-z-sticky) bg-text text-background [transition:top_0.3s_ease]',
+					'shadow-[0_0_0_100vmax_var(--color-text)] [clip-path:inset(0_-100vmax)]',
+				)}
+				data-track-section="home-breaking-band"
+			>
+				<div className="flex flex-col">
+					<div className="flex items-center gap-2">
 						<button
+							ref={row}
 							type="button"
-							onClick={close}
-							aria-label={COPY.close}
-							className="flex shrink-0 cursor-pointer items-center border-0 bg-transparent p-1 text-medium text-inherit opacity-75 hover:opacity-100"
+							aria-expanded={open}
+							onClick={toggle}
+							className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent py-3 text-left text-medium text-inherit"
 						>
-							<LuX aria-hidden />
+							<Label />
+							<strong className="min-w-0 flex-1 truncate font-bold">{data.headline}</strong>
+							{minutes !== null && <span className="shrink-0 text-small opacity-75">{COPY.ago(minutes)}</span>}
+							<span className="flex shrink-0 items-center gap-1 text-small font-semi-bold">
+								<span className="mobile:hidden">{open ? COPY.less : COPY.more}</span>
+								<LuChevronDown aria-hidden className={cx('transition-transform duration-300', open && 'rotate-180')} />
+							</span>
 						</button>
-					)}
-				</div>
-				{/* 아코디언: 높이를 0fr ↔ 1fr로 바꿔 내용 높이만큼 부드럽게, 내용은 함께 서서히 (접혀 있을 때는 화면 읽기 · 키보드에서 빠진다) */}
-				<div
-					className={cx(
-						'grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none',
-						open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-					)}
-					inert={!open}
-				>
-					<div className="min-h-0 overflow-hidden">
-						<div className="flex flex-col gap-2 pb-4 text-small">
-							{data.reason && <p className="m-0 leading-relaxed opacity-85">{data.reason}</p>}
-							<Articles notice={data} />
-							<Link href={ROUTES.breakingArchive} className="w-fit font-semi-bold text-inherit underline">
-								{BREAKING.archive.back} →
-							</Link>
+						{closable && (
+							<button
+								type="button"
+								onClick={close}
+								aria-label={COPY.close}
+								className="flex shrink-0 cursor-pointer items-center border-0 bg-transparent p-1 text-medium text-inherit opacity-75 hover:opacity-100"
+							>
+								<LuX aria-hidden />
+							</button>
+						)}
+					</div>
+					{/* 아코디언: 높이를 0fr ↔ 1fr로 바꿔 내용 높이만큼 부드럽게, 내용은 함께 서서히 (접혀 있을 때는 화면 읽기 · 키보드에서 빠진다) */}
+					<div
+						className={cx(
+							'grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none',
+							open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
+						)}
+						inert={!open}
+					>
+						<div className="min-h-0 overflow-hidden">
+							<div className="flex flex-col gap-2 pb-4 text-small">
+								{data.reason && <p className="m-0 leading-relaxed opacity-85">{data.reason}</p>}
+								<Articles notice={data} />
+								<Link href={ROUTES.breakingArchive} className="w-fit font-semi-bold text-inherit underline">
+									{BREAKING.archive.back} →
+								</Link>
+							</div>
 						</div>
 					</div>
 				</div>
 			</div>
-		</div>
+			<script dangerouslySetInnerHTML={{ __html: bandScript(data.id, closable) }} />
+		</>
 	);
 }

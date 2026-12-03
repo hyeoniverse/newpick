@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import BreakingBand, { BreakingCard } from './Breaking';
@@ -88,5 +89,19 @@ describe('홈 속보', () => {
 		showBand(false);
 		expect(await screen.findByRole('button', { name: /대통령, 비상계엄 선포/ })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: '속보 닫기' })).toBeNull();
+	});
+	it('서버에서 받은 속보면 첫 HTML에 띠가 들어 있다 (몇 분 전은 브라우저에 붙은 뒤에, 닫은 속보는 그리기 전 스크립트가 숨김)', () => {
+		const client = new QueryClient();
+		client.setQueryData(['breakingLatest'], notice(null));
+		const html = renderToString(
+			<QueryClientProvider client={client}>
+				<BreakingBand closable />
+			</QueryClientProvider>,
+		);
+		expect(html).toContain('대통령, 비상계엄 선포');
+		// 서버 시각과 브라우저 시각이 달라 하이드레이션이 어긋나지 않게
+		expect(html).not.toContain('12분 전');
+		expect(html).toContain('np-breaking-dismissed');
+		expect(html).toContain('--np-breaking-band');
 	});
 });

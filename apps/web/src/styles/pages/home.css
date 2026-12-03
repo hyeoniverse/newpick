@@ -940,9 +940,14 @@
 	}
 }
 
+/*
+ * 시작 투명도는 0이 아니라 0.004(약 1/255): 눈에는 보이지 않지만, 휴대폰 Chrome은 opacity 0인 요소를 그리지 않은 것으로 보고
+ * 애니메이션이 끝난 뒤에야 LCP를 기록했다(#342, 사진은 1.8초에 도착했는데 LCP 4초). 0이 아니면 처음 그린 때가 LCP다.
+ * 0.01이면 로고 자리에 겹친 사진 16장이 옅은 회색으로 비쳐 더 낮춘다
+ */
 @keyframes np-intro-logo {
 	0% {
-		opacity: 0;
+		opacity: 0.004;
 		transform: scale(1.5);
 	}
 	20% {
@@ -984,7 +989,7 @@
 
 @keyframes np-intro-burst {
 	0% {
-		opacity: 0;
+		opacity: 0.004;
 		transform: translate(var(--bx, 0), var(--by, 0)) scale(0.15) rotate(var(--fr));
 	}
 	20% {
@@ -998,7 +1003,7 @@
 
 @keyframes np-intro-rise {
 	from {
-		opacity: 0;
+		opacity: 0.004;
 		transform: translateY(1rem);
 	}
 	to {
