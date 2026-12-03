@@ -332,7 +332,7 @@ const noticeOf = (row: BreakingRow): BreakingNotice => {
 	const articles = articlesOf(row.articles);
 	return {
 		id: row.id,
-		// 예전에 남은 것도 같은 말투로 (판정 모델이 '~임' · '~입니다'를 섞어 썼다)
+		// 예전에 남은 것도 같은 말투로 (판정 모델이 '~임' · '~입니다'를 섞어 썼다), 판정 말('…속보로 분류합니다')은 빼고
 		headline: cleanHeadline(row.headline),
 		reason: politeReason(row.reason),
 		articles,
