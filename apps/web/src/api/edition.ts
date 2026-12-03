@@ -30,6 +30,23 @@ export const fetchHomeToday = async () => {
 export const fetchBreakingLatest = async () =>
 	(await apiFetch<{ data: BreakingNotice | null }>(API_ENDPOINTS.NEWSLETTER.BREAKING_LATEST)).data;
 
+/**
+ * 속보 띠를 첫 HTML에 넣으려고 서버(루트 레이아웃)에서 받는다 (1분 캐시). 브라우저가 JS를 다 돌린 뒤 받아 끼워 넣으면
+ * 본문이 띠 높이만큼 밀렸다(CLS, #342). 받지 못하면 null: 예전처럼 브라우저가 받아 그린다
+ */
+export const fetchBreakingLatestOnServer = async () => {
+	try {
+		return (
+			await apiFetch<{ data: BreakingNotice | null }>(API_ENDPOINTS.NEWSLETTER.BREAKING_LATEST, {
+				next: { revalidate: 60 },
+			})
+		).data;
+	} catch (error) {
+		console.error(error);
+		return null;
+	}
+};
+
 /** 지난 속보 (서버에서, 1분마다 새로) */
 export const fetchBreakingArchive = async () =>
 	(
