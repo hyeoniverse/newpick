@@ -1,27 +1,9 @@
-import { readRoutePolicies, Policy } from './route-policy';
-import { AppController } from 'src/app.controller';
-import { AdminController } from 'src/admin/admin.controller';
-import { AiSummaryController } from 'src/ai-summary/ai-summary.controller';
-import { AuthController } from '../auth.controller';
-import { CategoryController } from 'src/category/category.controller';
-import { CrawlingController } from 'src/crawling/crawling.controller';
-import { FeedbackController } from 'src/feedback/feedback.controller';
-import { MyPageController } from 'src/mypage/mypage.controller';
-import { FollowsController } from 'src/follows/follows.controller';
-import { NewsletterController } from 'src/newsletter/newsletter.controller';
-import { SchedulerController } from 'src/scheduler/scheduler.controller';
-import { DashboardController } from 'src/scheduler/dashboard.controller';
-import { StatsController } from 'src/admin-stats/stats.controller';
-import { SubscriberController } from 'src/subscriber/subscriber.controller';
-import { UnsubscribeController } from 'src/subscriber/unsubscribe.controller';
-import { EditionController } from 'src/edition/edition.controller';
-import { AnalyticsController } from 'src/analytics/analytics.controller';
-import { ImagesController } from 'src/images/images.controller';
-import { BreakingAdminController, BreakingController } from 'src/breaking/breaking.controller';
-import { PipelineController } from 'src/pipeline/pipeline.controller';
+import { collectControllers, readRoutePolicies, Policy } from './route-policy';
+import { AppModule } from 'src/app.module';
 
 /**
  * 모든 라우트의 접근 정책. 라우트를 추가·삭제하거나 정책을 바꾸면 이 표도 함께 바꿔야 테스트가 통과합니다.
+ * 검사할 컨트롤러는 AppModule에 등록된 것을 모두 읽는다 (새 컨트롤러를 표에 빠뜨리면 실패)
  * - public: 로그인 없이 호출 가능 (@Public)
  * - auth: 로그인 필요 (전역 JwtAuthGuard 기본값)
  * - admin: 관리자만 (@AdminOnly)
@@ -180,32 +162,19 @@ const EXPECTED: Record<string, Policy> = {
 
 	'GET edition/preview': 'public',
 	'GET edition/today': 'public',
+
+	// 뉴스레터 발행 시각 (홈 '오늘의 뉴스레터'): 누구나. 예약 시각 전체는 관리자만
+	'GET schedule/publish-time': 'public',
 };
 
 describe('라우트 접근 정책', () => {
-	const actual = readRoutePolicies([
-		AppController,
-		AuthController,
-		NewsletterController,
-		CategoryController,
-		CrawlingController,
-		AiSummaryController,
-		FeedbackController,
-		MyPageController,
-		FollowsController,
-		SubscriberController,
-		UnsubscribeController,
-		AdminController,
-		SchedulerController,
-		DashboardController,
-		StatsController,
-		EditionController,
-		AnalyticsController,
-		ImagesController,
-		BreakingAdminController,
-		BreakingController,
-		PipelineController,
-	]);
+	const controllers = collectControllers(AppModule);
+	const actual = readRoutePolicies(controllers);
+
+	it('AppModule에 등록된 컨트롤러를 모두 읽는다 (손으로 적은 목록에 빠진 것이 없게)', () => {
+		expect(controllers.map((c) => c.name)).toEqual(expect.arrayContaining(['PublishTimeController', 'AppController']));
+		expect(controllers.length).toBeGreaterThanOrEqual(22);
+	});
 
 	it('모든 라우트가 정해진 정책과 일치한다', () => {
 		expect(actual).toEqual(EXPECTED);
