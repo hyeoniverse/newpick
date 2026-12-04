@@ -30,12 +30,13 @@ export class TagFollowsService {
 	}
 
 	/**
-	 * 마이페이지 > 지켜보기: 팔로우한 태그마다 그 태그가 붙은 최근 뉴스레터 (지켜보는 소식처럼 시간순 줄).
+	 * 마이페이지 > 지켜보기: 팔로우한 태그마다 그 태그가 붙은 최근 뉴스레터 (지켜보는 소식처럼 새것부터).
+	 * 태그는 가장 최근 뉴스레터가 나온 때가 늦은 것부터, 뉴스레터가 없는 태그는 뒤에 (그 안에서는 최근에 팔로우한 것부터).
 	 * 태그 화면(/articles?keywords=)과 같은 기준: 뉴스레터 태그 배열에 같은 표기가 있는 것
 	 */
 	async listWithNews(userId: number) {
 		const rows = await this.list(userId);
-		return Promise.all(
+		const withNews = await Promise.all(
 			rows.map(async (row) => {
 				const news = await this.prisma.$queryRaw<
 					{ id: number; title: string; createdAt: Date; category: string }[]
@@ -43,10 +44,11 @@ export class TagFollowsService {
           FROM newsletters n JOIN news_categories c ON c.id = n.categoryId
           WHERE JSON_CONTAINS(n.keywords, JSON_QUOTE(${row.tag}))
           ORDER BY n.createdAt DESC, n.id DESC LIMIT ${TAG_NEWS_LIMIT}`);
-				// 오래된 것 → 새것 (지켜보는 소식의 후속 줄과 같은 방향)
-				return { ...row, news: news.reverse() };
+				return { ...row, news };
 			}),
 		);
+		const latest = (r: (typeof withNews)[number]) => r.news[0]?.createdAt.getTime() ?? -1;
+		return withNews.sort((a, b) => latest(b) - latest(a) || b.createdAt.getTime() - a.createdAt.getTime());
 	}
 
 	/** 팔로우 (이미 하고 있으면 그대로). 돌려주는 태그는 뉴스레터 표기에 맞춘 것 */

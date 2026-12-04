@@ -302,7 +302,12 @@ describe('FollowsService', () => {
 			createdAt,
 			keptAt,
 			newsletter: { id: 1, createdAt, category: { name: 'IT' } },
-			updates: updates.map((d, i) => ({ id: i, createdAt: d, seenAt: d })),
+			updates: updates.map((d, i) => ({
+				id: i,
+				createdAt: d,
+				seenAt: d,
+				newsletter: { id: 10 + i, createdAt: d, category: { name: 'IT' } },
+			})),
 		});
 		prisma.storyFollow.findMany.mockResolvedValue([
 			row(1, daysAgo(40), null, []),
@@ -311,13 +316,36 @@ describe('FollowsService', () => {
 			row(4, daysAgo(10), null, []),
 		]);
 		const list = await service.list(7);
-		expect(list.map((f) => [f.id, f.quiet])).toEqual([
-			[1, true],
-			[2, false],
-			[3, false],
-			[4, false],
-		]);
+		expect(Object.fromEntries(list.map((f) => [f.id, f.quiet]))).toEqual({ 1: true, 2: false, 3: false, 4: false });
 		expect(list[0]).not.toHaveProperty('keptAt');
+	});
+
+	it('마이페이지: 가장 최근 소식(후속, 없으면 처음 소식)이 나온 때가 늦은 것부터, 카드 안의 후속도 새것부터 받는다', async () => {
+		const { prisma, service } = setup();
+		const day = (d: string) => new Date(`2026-11-${d}T00:00:00Z`);
+		const row = (id: number, origin: string, updates: string[]) => ({
+			id,
+			heading: `소식 ${id}`,
+			storyIndex: 1,
+			createdAt: day('01'),
+			keptAt: null,
+			newsletter: { id, createdAt: day(origin), category: { name: 'IT' } },
+			updates: updates.map((d, i) => ({
+				id: id * 10 + i,
+				createdAt: day(d),
+				seenAt: day(d),
+				newsletter: { id: id * 10 + i, createdAt: day(d), category: { name: 'IT' } },
+			})),
+		});
+		prisma.storyFollow.findMany.mockResolvedValue([
+			// DB 순서(지켜보기 시작한 때 늦은 것부터)와 상관없이
+			row(1, '20', []), // 처음 소식만 20일
+			row(2, '05', ['25', '12']), // 후속 25일이 가장 최근 (새것부터 온다)
+			row(3, '10', ['15']),
+		]);
+		const list = await service.list(7);
+		expect(list.map((f) => f.id)).toEqual([2, 1, 3]);
+		expect(prisma.storyFollow.findMany.mock.calls[0][0].select.updates.orderBy).toEqual({ createdAt: 'desc' });
 	});
 
 	it('계속 지켜보기: 내 것만, 없으면 404', async () => {

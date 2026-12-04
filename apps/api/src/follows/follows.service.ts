@@ -176,7 +176,8 @@ export class FollowsService {
 					},
 				},
 				updates: {
-					orderBy: { createdAt: 'asc' },
+					// 새것부터: 마이페이지에서 가장 최근 후속이 맨 위
+					orderBy: { createdAt: 'desc' },
 					select: {
 						id: true,
 						heading: true,
@@ -195,10 +196,12 @@ export class FollowsService {
 				},
 			},
 		});
-		const unseen = (f: (typeof follows)[number]) => f.updates.some((u) => !u.seenAt);
+		// 가장 최근 소식(후속이 없으면 처음 소식)이 나온 때가 늦은 것부터. 새 후속은 늘 최근이라 맨 위로 온다
+		const latest = (f: (typeof follows)[number]) =>
+			Math.max(f.newsletter.createdAt.getTime(), ...f.updates.map((u) => u.newsletter.createdAt.getTime()));
 		const quietBefore = Date.now() - FOLLOW_LIMITS.quietDays * DAY;
 		return follows
-			.sort((a, b) => Number(unseen(b)) - Number(unseen(a)))
+			.sort((a, b) => latest(b) - latest(a))
 			.map(({ keptAt, ...f }) => ({
 				...f,
 				quiet: lastActive({ ...f, keptAt }) < quietBefore,
