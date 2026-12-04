@@ -1,12 +1,15 @@
 import './instruments';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import cookieParser from 'cookie-parser'; // 쿠키파서 추가(리프레시토큰용)
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { env } from 'src/config/env';
 
 async function bootstrap() {
-	const app = await NestFactory.create(AppModule);
+	const app = await NestFactory.create<NestExpressApplication>(AppModule);
+	// 응답에 서버 종류(X-Powered-By: Express)를 알리지 않는다 (나머지 보안 헤더는 middleware/coop.middleware.ts)
+	app.disable('x-powered-by');
 	// 환경 변수 및 기본값 (config/env.ts)
 	const frontendUrl = env.frontendUrl;
 	const port = env.port;

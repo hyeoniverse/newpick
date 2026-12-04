@@ -126,6 +126,9 @@ flowchart LR
 | 클릭재킹 | `Content-Security-Policy: frame-ancestors 'self' https://hyeoniverse.com https://*.hyeoniverse.com` | `apps/web/next.config.ts` |
 | CSRF | 쿠키 `SameSite=Lax`, 브라우저는 같은 사이트의 `/api` 프록시로만 요청. CORS는 프론트 주소 하나만 · 자격 증명 허용 | `main.ts` · `next.config.ts` rewrites |
 | 팝업 | `Cross-Origin-Opener-Policy: same-origin-allow-popups` (iframe 안에서 로그인 팝업만 허용) | `middleware/coop.middleware.ts` |
+| 응답 종류 짐작 막기 | `X-Content-Type-Options: nosniff` (웹 · api 모두) | `next.config.ts` · `middleware/coop.middleware.ts` |
+| 리퍼러 | `Referrer-Policy: strict-origin-when-cross-origin` (다른 사이트로는 출처만, 웹 · api 모두) | `next.config.ts` · `middleware/coop.middleware.ts` |
+| 서버 종류 숨기기 | api는 `X-Powered-By`를 보내지 않음 | `main.ts` |
 
 ## 9. 메일
 
@@ -151,6 +154,7 @@ flowchart LR
 | 알려진 취약점 (`npm audit`, 개발 도구 포함) | **0** (처음: api 171 · 웹 35. NestJS 11 · Express 5 · Sentry 11로 올리며 정리) |
 | 설치 스크립트 | npm 11의 **허용 목록**(`allowScripts`, 루트 `package.json`): 목록에 없는 패키지는 설치할 때 코드를 돌리지 못함 |
 | 잠금 파일 | 루트 `package-lock.json` 하나, CI는 `npm ci` |
+| 고정한 판 (`overrides`, 루트 `package.json`) | 깊은 의존성이 옛 판에 묶여 취약점이 남을 때만: `lodash` · `postcss`(next 안) · `ws`(jsdom 안, 2026-12) |
 | 컨테이너 이미지 | 운영 `cloudflared`는 판 · 해시 고정(`2026.10.7@sha256:…`), api 이미지는 커밋 태그(`sha-…`) |
 | 판 올림 확인 | 프레임워크를 올릴 때 api 응답 44개 · 오류 응답을 전 · 후로 비교 ([api-snapshot.md](api-snapshot.md)) |
 
@@ -161,6 +165,15 @@ flowchart LR
 - **탈퇴하면 한 번에 파기**: 회원 정보와 관심사 · 구독 · 북마크 · 발송 기록을 한 트랜잭션으로 지우고 로그인 쿠키도 지웁니다 (`common/delete-account.ts`)
 
 ## 14. 점검 기록
+
+### 2026-12 최종 점검 ([#343](https://github.com/hyeoniverse/newpick/issues/343), 진행 중)
+
+| 항목 | 결과 |
+| --- | --- |
+| 의존성 (`npm audit`) | 3건(critical 1 · high 2) → **0**. `cross-spawn` 7.1.2 · `dompurify` 3.5.1로 올리고, jsdom 안에 묶여 있던 `ws`는 `overrides`로 8.23.1. 셋 다 이 서비스에는 닿지 않는 경로였습니다(Windows 전용 · 쓰지 않는 `SAFE_FOR_TEMPLATES` 설정 · WebSocket을 열지 않음) |
+| 보안 헤더 | 웹 · api에 `nosniff` · `Referrer-Policy`를 더하고, api의 `X-Powered-By`를 뺐습니다 ([8](#8-브라우저-보호)) |
+| CORS | 다른 출처로 불러도 허용 출처는 프론트 주소 하나 (확인만) |
+| 요청 로그 | 방법 · 경로 · 상태 · 걸린 시간만 남기게 정리 ([#385](https://github.com/hyeoniverse/newpick/pull/385)) |
 
 ### 2026-11 배포 구조를 따라 한 점검 ([#332](https://github.com/hyeoniverse/newpick/pull/332))
 
