@@ -177,6 +177,7 @@ flowchart LR
 | 비밀값 (git 기록 전체, 2,089 커밋) | 흔한 비밀값 모양(클라우드 · GitHub · AI · Google 키, 개인 키, 비밀번호가 든 DB 주소, Sentry DSN, `*_SECRET=` 등)으로 훑음: 걸린 3곳은 e2e 시험값(`e2e-only-…`)과 변수 참조(`${MYSQL_ROOT_PASSWORD}`)뿐, 실제 비밀값 없음 |
 | 쿠키 | 인증 쿠키 `HttpOnly` · `Secure` · `SameSite=Lax`(기본) · `path=/`, access 30분 · refresh 30일. 스크립트가 읽는 것은 로그인 표시 `logged_in`(토큰 아님)뿐 (코드 확인) |
 | 메일 실패 로그 | 받는 사람 주소를 가린 주소(`ab***@example.com`)로 남김. `maskEmail`을 `common/mask-email.ts`로 옮김 |
+| 권한 (코드 · 테스트) | 남의 id로 요청: 폴더 · 하이라이트 · 받은 메일 표시 · 북마크 · 지켜보기 · 태그 팔로우 · 세션 모두 `userId`로 묶거나 바꾸기 전에 주인을 확인(남의 것은 404), 다른 폴더로 옮길 때 그 폴더도 내 것인지 확인. 관리자 · 로그인 정책은 라우트 표 테스트가 지키는데, 검사할 컨트롤러를 손으로 적어 `PublishTimeController`가 빠져 있었음 → `AppModule`에 등록된 22개를 모두 읽게 바꿈 (새 컨트롤러를 표에 빠뜨리면 실패) |
 
 ### 2026-11 배포 구조를 따라 한 점검 ([#332](https://github.com/hyeoniverse/newpick/pull/332))
 
