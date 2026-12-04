@@ -3,6 +3,9 @@ import { MysqlPrismaService } from 'src/prisma/mysql.service';
 import { replaceInterestsOps, validateCategoryIds } from 'src/common/user-interests';
 import { AppException } from 'src/common/errors/app.exception';
 import { subscriptionEvent } from 'src/common/subscription-event';
+import { maskEmail } from 'src/common/mask-email';
+
+export { maskEmail };
 @Injectable()
 export class SubscriberService {
 	private readonly logger = new Logger(SubscriberService.name);
@@ -214,11 +217,4 @@ export class SubscriberService {
 
 		return subscribersWithInterest;
 	}
-}
-
-/** 확인 화면에 보일 메일 주소: 앞 두 글자만 남기고 가린다 (hy***@gmail.com) */
-export function maskEmail(email: string) {
-	const [name, domain] = email.split('@');
-	if (!domain) return '***';
-	return `${name.slice(0, 2)}${'*'.repeat(Math.max(3, name.length - 2))}@${domain}`;
 }

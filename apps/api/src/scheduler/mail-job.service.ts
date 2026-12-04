@@ -14,6 +14,7 @@ import { JobRunsService } from './job-runs.service';
 import { SUMMARY_WINDOW_HOURS } from './schedule';
 import { SummaryJobService } from './summary-job.service';
 import { errorMessage } from 'src/common/error-message';
+import { maskEmail } from 'src/common/mask-email';
 import { kstDayRange, kstDaysAgo } from 'src/common/kst';
 import { gaveUpNoticeMail, holdNoticeMail } from 'src/mail/hold-mail';
 
@@ -198,7 +199,7 @@ export class MailJobService {
 				await this.mailService.sendHtmlMail(subscriber.email, '', html, subject);
 				sent++;
 			} catch (error) {
-				this.logger.warn(`안내 메일 실패 ${subscriber.email}: ${errorMessage(error)}`);
+				this.logger.warn(`안내 메일 실패 ${maskEmail(subscriber.email)}: ${errorMessage(error)}`);
 			}
 		}
 		return sent;

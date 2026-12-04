@@ -174,6 +174,9 @@ flowchart LR
 | 보안 헤더 | 웹 · api에 `nosniff` · `Referrer-Policy`를 더하고, api의 `X-Powered-By`를 뺐습니다 ([8](#8-브라우저-보호)) |
 | CORS | 다른 출처로 불러도 허용 출처는 프론트 주소 하나 (확인만) |
 | 요청 로그 | 방법 · 경로 · 상태 · 걸린 시간만 남기게 정리 ([#385](https://github.com/hyeoniverse/newpick/pull/385)) |
+| 비밀값 (git 기록 전체, 2,089 커밋) | 흔한 비밀값 모양(클라우드 · GitHub · AI · Google 키, 개인 키, 비밀번호가 든 DB 주소, Sentry DSN, `*_SECRET=` 등)으로 훑음: 걸린 3곳은 e2e 시험값(`e2e-only-…`)과 변수 참조(`${MYSQL_ROOT_PASSWORD}`)뿐, 실제 비밀값 없음 |
+| 쿠키 | 인증 쿠키 `HttpOnly` · `Secure` · `SameSite=Lax`(기본) · `path=/`, access 30분 · refresh 30일. 스크립트가 읽는 것은 로그인 표시 `logged_in`(토큰 아님)뿐 (코드 확인) |
+| 메일 실패 로그 | 받는 사람 주소를 가린 주소(`ab***@example.com`)로 남김. `maskEmail`을 `common/mask-email.ts`로 옮김 |
 
 ### 2026-11 배포 구조를 따라 한 점검 ([#332](https://github.com/hyeoniverse/newpick/pull/332))
 
