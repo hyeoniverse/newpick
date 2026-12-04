@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { BACK_URL } from '@/constants/api';
+import { PROXY_HEADERS } from '@newpick/shared';
+import { BACK_URL, proxySecret } from '@/constants/api';
 import { isProtectedPath } from '@/constants/routes';
 import { COOKIES } from '@/constants/storage';
 
@@ -15,6 +16,8 @@ import { COOKIES } from '@/constants/storage';
  *    화면은 브라우저에서 다시 토큰을 갱신해 그린다
  */
 export async function middleware(request: NextRequest) {
+	if (isApiProxy(request.nextUrl.pathname)) return withClientIp(request);
+
 	const hasAccess = request.cookies.has(COOKIES.access);
 	const refreshToken = request.cookies.get(COOKIES.refresh)?.value;
 
@@ -48,6 +51,29 @@ export async function middleware(request: NextRequest) {
 	}
 
 	return response ?? withClearedHint(NextResponse.next(), clearHint, failedSetCookies);
+}
+
+const isApiProxy = (pathname: string) => pathname === '/api' || pathname.startsWith('/api/');
+
+/**
+ * /api 프록시(next.config rewrites)로 api에 넘어가는 요청에 접속자 IP와 비밀 값을 붙인다 (#343).
+ * 브라우저 요청은 이 웹 서버가 대신 보내 api가 보는 IP가 Vercel의 것이라, 이것이 없으면 로그인하지 않은 요청의
+ * 요청 수 제한이 접속자별로 걸리지 않는다. api는 PROXY_SECRET이 맞을 때만 이 IP를 믿는다.
+ * - 접속자 IP는 Vercel이 넣는 x-real-ip (Vercel이 덮어써 접속자가 꾸밀 수 없다). 없으면 x-forwarded-for의 첫 값
+ * - 접속자가 같은 이름의 머리글을 보내도 먼저 지운다. PROXY_SECRET이 없으면(로컬) 지우기만 한다
+ */
+function withClientIp(request: NextRequest) {
+	const headers = new Headers(request.headers);
+	headers.delete(PROXY_HEADERS.secret);
+	headers.delete(PROXY_HEADERS.clientIp);
+	const secret = proxySecret();
+	const clientIp =
+		request.headers.get('x-real-ip')?.trim() || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+	if (secret && clientIp) {
+		headers.set(PROXY_HEADERS.secret, secret);
+		headers.set(PROXY_HEADERS.clientIp, clientIp);
+	}
+	return NextResponse.next({ request: { headers } });
 }
 
 function withClearedHint(response: NextResponse, clearHint: boolean, setCookies: string[]) {
@@ -98,8 +124,8 @@ async function refreshSession(request: NextRequest, refreshToken: string): Promi
 }
 
 export const config = {
-	// API 프록시(/api), Next 내부 파일, 정적 파일은 제외
+	// Next 내부 파일, 정적 파일은 제외. /api는 프록시 머리글만 붙인다 (withClientIp)
 	matcher: [
-		'/((?!api|_next/static|_next/image|favicon|icons|img|fonts|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?|ttf|js|css)$).*)',
+		'/((?!_next/static|_next/image|favicon|icons|img|fonts|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?|ttf|js|css)$).*)',
 	],
 };

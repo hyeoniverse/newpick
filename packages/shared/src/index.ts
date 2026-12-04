@@ -12,3 +12,4 @@ export * from './dashboard';
 export * from './home';
 export * from './breaking';
 export * from './pipeline';
+export * from './proxy';
