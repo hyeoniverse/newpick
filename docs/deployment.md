@@ -54,6 +54,7 @@ flowchart LR
    |---|---|---|
    | `API_URL` | `https://newpick-api.hyeoniverse.com` (끝에 `/` 없이) | Production, Preview |
    | `REVALIDATE_SECRET` | 서버 `api.env`의 `REVALIDATE_SECRET`과 같은 값 (`openssl rand -hex 32`) | Production |
+   | `PROXY_SECRET` | 서버 `api.env`의 `PROXY_SECRET`과 같은 값 (`openssl rand -hex 32`) | Production |
 
    `API_URL`은 빌드할 때 프록시 주소로 들어갑니다. 바꾼 뒤에는 **Redeploy**해야 반영됩니다. 없으면 `http://localhost:3001`로 프록시해서 `/api/*`가 `404 DNS_HOSTNAME_RESOLVED_PRIVATE`가 됩니다.
 4. **Settings → Domains**에 `newpick.hyeoniverse.com`을 추가하고, Vercel이 알려 주는 CNAME 값을 Cloudflare DNS에 **DNS only(회색 구름)**로 넣습니다. 값은 프로젝트마다 다릅니다(`….vercel-dns-0xx.com`).
@@ -227,6 +228,7 @@ nano api.env   # 빈 값을 채운다
 | `ADMIN_NOTIFY_EMAIL` | | 요약이 끝나면 결과를 받을 주소 |
 | `UNSUBSCRIBE_SECRET` | | 메일 원클릭 수신 거부 링크의 서명([#18](https://github.com/hyeoniverse/newpick/issues/18)). **필수 아님**: 비우면 `JWT_SECRET`에서 용도를 붙여 만든 값을 씀. 바꾸면 이미 보낸 메일의 수신 거부 링크가 모두 무효가 되니 한 번 정하면 그대로 둠 |
 | `REVALIDATE_SECRET` | | 사이트 캐시 비우기([#73](https://github.com/hyeoniverse/newpick/issues/73)). Vercel의 `REVALIDATE_SECRET`과 같은 값. **필수 아님**: 비우면 뉴스레터를 만들거나 지워도 첫 화면·목록이 최대 10분 뒤에 바뀌고, `/admin`의 캐시 비우기는 503 |
+| `PROXY_SECRET` | | 웹 `/api` 프록시 확인([#343](https://github.com/hyeoniverse/newpick/issues/343)). Vercel의 `PROXY_SECRET`과 같은 값. 맞으면 프록시가 알려 준 접속자 IP로 요청 수를 셉니다. **필수 아님**: 비우거나 다르면 `CF-Connecting-IP`로 세어, 로그인하지 않은 브라우저 요청은 Vercel 서버 IP로 세어집니다 |
 | `SENTRY_DSN` | | 오류 기록·성능 측정(Sentry). **필수 아님**: 비우면 "SENTRY_DSN이 없어 Sentry 없이 실행합니다"를 남기고 그대로 실행. 켜는 방법과 개인정보 처리방침에 미치는 영향은 #67 |
 
 전체 목록은 `apps/api/.env.example`에 있습니다. `NODE_ENV=production`, `TZ=Asia/Seoul`은 Dockerfile에 들어 있습니다.
@@ -376,6 +378,7 @@ flowchart LR
 | 캐시 비우기가 실패함 | 그대로 둬도 최대 10분 뒤 바뀝니다. 로그 `[SiteCache] … 실패`의 이유(비밀 값 불일치 401, 웹 주소 등)를 봅니다 |
 
 - 웹과 api의 `REVALIDATE_SECRET`이 같아야 합니다. 다르면 웹이 401을 돌려줍니다.
+- 웹과 api의 `PROXY_SECRET`이 같아야 합니다. 다르면 오류는 없지만 웹 `/api`를 거친 로그인하지 않은 요청이 접속자별로 세어지지 않습니다. 확인: `curl -sI https://newpick.hyeoniverse.com/api/schedule/publish-time`를 몇 초 간격으로 보내 `x-ratelimit-remaining`이 줄어드는지 봅니다.
 - 이 기능을 쓰지 않으려면 두 곳 모두 비워 둡니다. 생성 · 삭제는 그대로 되고, 사이트만 최대 10분 늦게 바뀝니다.
 
 ### 확인할 것

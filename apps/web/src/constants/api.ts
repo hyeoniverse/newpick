@@ -2,6 +2,9 @@ import type { JobEndpoint } from '@newpick/shared';
 /** 백엔드 주소. 서버(SSR, middleware, next.config rewrites)에서만 사용합니다. */
 export const BACK_URL = process.env.API_URL || 'http://localhost:3001';
 
+/** /api 프록시가 api에 접속자 IP를 알릴 때 붙이는 비밀 값 (middleware). 서버에서만, 읽을 때마다 지금 값 */
+export const proxySecret = () => process.env.PROXY_SECRET || undefined;
+
 /**
  * 사진 줄이기 주소 (api GET /images, utils/imageLoader.ts). 브라우저가 api에서 바로 받는다.
  * next.config가 빌드할 때 API_URL을 넣어 준다 (Vercel 환경 변수를 따로 두지 않게)
