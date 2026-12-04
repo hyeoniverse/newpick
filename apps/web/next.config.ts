@@ -62,6 +62,10 @@ const nextConfig: NextConfig = {
 							process.env.NODE_ENV === 'production' ? '' : ' http://localhost:*'
 						}`,
 					},
+					// 브라우저가 응답 종류를 짐작해 다르게 읽지 않게 (api와 같게)
+					{ key: 'X-Content-Type-Options', value: 'nosniff' },
+					// 다른 사이트로 갈 때는 출처만 보낸다 (주소의 경로 · 검색어는 보내지 않음)
+					{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
 				],
 			},
 		];
