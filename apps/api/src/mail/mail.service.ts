@@ -6,6 +6,7 @@ import { MysqlPrismaService } from 'src/prisma/mysql.service';
 import { NODEMAILER } from './constants';
 import { env } from 'src/config/env';
 import { errorMessage } from 'src/common/error-message';
+import { maskEmail } from 'src/common/mask-email';
 
 /** Gmail SMTP 한도를 넘지 않도록 동시에 2통, 초당 최대 5통까지 보냅니다. */
 const SEND_CONCURRENCY = 2;
@@ -121,7 +122,9 @@ export class MailService {
 				await this.archive(subscriber.email, mail.newsletterIds, mail.plan);
 				return { email: subscriber.email, success: true, attempts: attempt };
 			} catch (error) {
-				this.logger.warn(`메일 발송 실패 (${attempt}/${MAX_ATTEMPTS}) ${subscriber.email}: ${errorMessage(error)}`);
+				this.logger.warn(
+					`메일 발송 실패 (${attempt}/${MAX_ATTEMPTS}) ${maskEmail(subscriber.email)}: ${errorMessage(error)}`,
+				);
 				if (attempt === MAX_ATTEMPTS) {
 					return {
 						email: subscriber.email,
@@ -158,7 +161,7 @@ export class MailService {
 					data: { email, sentAt, plan: plan as object },
 				});
 		} catch (error) {
-			this.logger.warn(`발송 기록 실패 ${email}: ${errorMessage(error)}`);
+			this.logger.warn(`발송 기록 실패 ${maskEmail(email)}: ${errorMessage(error)}`);
 		}
 	}
 }

@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { Logger } from '@nestjs/common';
 import { BuiltMail, MailService, Subscriber } from './mail.service';
 
 jest.mock('nodemailer', () => ({
@@ -81,6 +82,17 @@ describe('MailService.sendBulkMail', () => {
 		expect(result).toMatchObject({ success: 1, failed: 1, skipped: 1 });
 		expect(result.details).toHaveLength(3);
 		expect(sendMail.mock.calls.filter(([o]) => o.to === 'bad@example.com')).toHaveLength(3);
+	});
+
+	it('실패 로그에는 받는 사람 주소를 가려서 남긴다 (ba***@example.com)', async () => {
+		const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+		const sendMail = jest.fn(() => Promise.reject(new Error('550 no such user')));
+		const { service } = setup(sendMail);
+		await service.sendBulkMail([{ email: 'bad@example.com', interests: [1], name: 'bad' }], build);
+		const logged = warn.mock.calls.map(([m]) => String(m)).join('\n');
+		expect(logged).toContain('ba***@example.com');
+		expect(logged).not.toContain('bad@example.com');
+		warn.mockRestore();
 	});
 
 	it('맞춤 메일은 계획을 발송 기록과 같은 시각으로 남긴다 (마이페이지에서 받은 그대로)', async () => {

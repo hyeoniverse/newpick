@@ -7,7 +7,7 @@ import type {
 	BreakingStatus,
 } from '@newpick/shared';
 import type { BreakingAlert as BreakingRow } from '@prisma/client';
-import { maskEmail } from 'src/subscriber/subscriber.service';
+import { maskEmail } from 'src/common/mask-email';
 import { MysqlPrismaService } from 'src/prisma/mysql.service';
 import { AiService } from 'src/ai/ai.service';
 import { MailService } from 'src/mail/mail.service';
