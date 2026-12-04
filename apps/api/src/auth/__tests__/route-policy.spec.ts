@@ -1,9 +1,9 @@
 import { collectControllers, readRoutePolicies, Policy } from './route-policy';
-import { AppModule } from 'src/app.module';
+import { join } from 'node:path';
 
 /**
  * 모든 라우트의 접근 정책. 라우트를 추가·삭제하거나 정책을 바꾸면 이 표도 함께 바꿔야 테스트가 통과합니다.
- * 검사할 컨트롤러는 AppModule에 등록된 것을 모두 읽는다 (새 컨트롤러를 표에 빠뜨리면 실패)
+ * 검사할 컨트롤러는 src 아래 @Controller가 붙은 것을 모두 읽는다 (새 컨트롤러를 표에 빠뜨리면 실패)
  * - public: 로그인 없이 호출 가능 (@Public)
  * - auth: 로그인 필요 (전역 JwtAuthGuard 기본값)
  * - admin: 관리자만 (@AdminOnly)
@@ -168,10 +168,10 @@ const EXPECTED: Record<string, Policy> = {
 };
 
 describe('라우트 접근 정책', () => {
-	const controllers = collectControllers(AppModule);
+	const controllers = collectControllers(join(__dirname, '..', '..'));
 	const actual = readRoutePolicies(controllers);
 
-	it('AppModule에 등록된 컨트롤러를 모두 읽는다 (손으로 적은 목록에 빠진 것이 없게)', () => {
+	it('src 아래 컨트롤러를 모두 읽는다 (손으로 적은 목록에 빠진 것이 없게)', () => {
 		expect(controllers.map((c) => c.name)).toEqual(expect.arrayContaining(['PublishTimeController', 'AppController']));
 		expect(controllers.length).toBeGreaterThanOrEqual(22);
 	});

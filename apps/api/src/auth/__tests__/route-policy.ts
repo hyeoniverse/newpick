@@ -1,5 +1,7 @@
 import { RequestMethod } from '@nestjs/common';
-import { GUARDS_METADATA, METHOD_METADATA, MODULE_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { IS_PUBLIC_KEY } from '../decorators/auth.decorators';
 import { AdminGuard } from '../guards/admin.guard';
 
@@ -38,30 +40,23 @@ function normalize(path: string | undefined) {
 }
 
 /**
- * 모듈과 그 모듈이 가져오는 모듈들의 컨트롤러를 모두 모은다 (AppModule에서 시작).
- * 손으로 적은 목록은 새 컨트롤러를 빠뜨려도 검사를 지나가, 등록된 것을 그대로 읽는다.
- * 동적 모듈({ module, controllers })과 forwardRef도 따라간다
+ * src 아래에서 @Controller가 붙은 클래스를 모두 모은다.
+ * 손으로 적은 목록은 새 컨트롤러를 빠뜨려도 검사를 지나가, 파일에서 그대로 찾는다.
+ * AppModule을 가져오지 않는다: ConfigModule.forRoot가 가져오는 순간 환경 변수를 검사해, .env가 없는 CI에서 멈춘다
  */
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
-export function collectControllers(root: unknown): Function[] {
+export function collectControllers(srcDir: string): Function[] {
+	const files = readdirSync(srcDir, { recursive: true, encoding: 'utf8' })
+		.filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts') && !file.includes('__tests__'))
+		.map((file) => join(srcDir, file))
+		.filter((file) => readFileSync(file, 'utf8').includes('@Controller('));
 	// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
 	const found = new Set<Function>();
-	const seen = new Set<unknown>();
-	const visit = (entry: unknown) => {
-		if (!entry) return;
-		const ref = entry as { forwardRef?: () => unknown; module?: unknown; controllers?: unknown[]; imports?: unknown[] };
-		if (typeof ref.forwardRef === 'function') return visit(ref.forwardRef());
-		if (seen.has(entry)) return;
-		seen.add(entry);
-		// 동적 모듈: 객체에 적힌 것 + 바탕 모듈 클래스의 것
-		if (typeof entry === 'object') {
-			(ref.controllers ?? []).forEach((c) => found.add(c as Function)); // eslint-disable-line @typescript-eslint/no-unsafe-function-type
-			(ref.imports ?? []).forEach(visit);
-			return visit(ref.module);
+	for (const file of files) {
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		for (const value of Object.values(require(file) as Record<string, unknown>)) {
+			if (typeof value === 'function' && Reflect.getMetadata(PATH_METADATA, value) !== undefined) found.add(value);
 		}
-		(Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, entry as object) ?? []).forEach((c: Function) => found.add(c)); // eslint-disable-line @typescript-eslint/no-unsafe-function-type
-		(Reflect.getMetadata(MODULE_METADATA.IMPORTS, entry as object) ?? []).forEach(visit);
-	};
-	visit(root);
+	}
 	return [...found];
 }
