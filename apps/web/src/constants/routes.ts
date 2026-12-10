@@ -50,3 +50,10 @@ export const ROUTES = {
 const PROTECTED_ROUTES = [ROUTES.mypage(), ROUTES.admin.home];
 export const isProtectedPath = (pathname: string) =>
 	PROTECTED_ROUTES.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+
+/**
+ * 홈인가. Next가 홈을 다시 만들 때(ISR, 속보 때문에 1분마다) 서버의 usePathname()이 '/'가 아니라 '/index'를 돌려준다
+ * (운영 HTML의 RSC 데이터 "c":["","index"]). 그러면 서버와 브라우저('/')가 다르게 그려 하이드레이션이 깨지고(React #418)
+ * React가 main 아래를 통째로 다시 그려, 홈 LCP가 하이드레이션 때(약 5초)로 밀리고 사진 띠가 CLS를 냈다 (#342)
+ */
+export const isHomePath = (pathname: string) => pathname === ROUTES.home || pathname === '/index';
