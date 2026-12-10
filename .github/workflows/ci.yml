@@ -258,6 +258,13 @@ jobs:
         run: npm run build
       - working-directory: apps/web
         run: npm run e2e
+      # 실패하면 api 로그(요청마다 방법 · 경로 · 상태 · 걸린 시간)도 남긴다. 웹 서버 출력(e2e-logs/web.log)과 맞춰 보면
+      # 화면이 멈춘 동안 어느 api 호출이 몇 초 걸렸는지 보인다 (E2E 전용 데이터뿐)
+      - if: failure()
+        working-directory: apps/api
+        run: |
+          mkdir -p ../web/e2e-logs
+          docker compose logs --no-color --timestamps api > ../web/e2e-logs/api.log 2>&1 || true
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -265,4 +272,5 @@ jobs:
           path: |
             apps/web/playwright-report
             apps/web/test-results
+            apps/web/e2e-logs
           retention-days: 7
