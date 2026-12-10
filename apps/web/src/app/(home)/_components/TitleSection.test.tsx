@@ -2,7 +2,7 @@ import { cleanup, render as rtlRender, screen, waitFor } from '@testing-library/
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { coverProgress } from '@/hooks/useStackPanel';
-import TitleSection, { FLY_SLIDES, flyFrom } from './TitleSection';
+import TitleSection, { FLY_SLIDES, LCP_FLY, flyFrom } from './TitleSection';
 
 vi.mock('@/components/common/Image', () => ({ default: () => null }));
 // 띠가 비어 오면 브라우저에서 받는 목록
@@ -59,6 +59,10 @@ describe('홈 첫 화면 패널', () => {
 		);
 		const firstRows = container.querySelectorAll('.np-marquee .row:first-child');
 		expect([...firstRows].map((row) => row.querySelectorAll('[data-fly]').length)).toEqual([FLY_SLIDES, FLY_SLIDES]);
+		// LCP로 일찍 잡힐 사진은 첫 줄 맨 앞 한 칸뿐 (기다리는 동안 제 크기). 사본 줄은 CSS가 .row:first-child만 날린다
+		expect(
+			[...firstRows].map((row) => [...row.querySelectorAll('a')].findIndex((a) => a.dataset.fly === LCP_FLY)),
+		).toEqual([0, -1]);
 		expect(flyFrom(3, 0)).toEqual(flyFrom(3, 0));
 		expect(flyFrom(3, 0)).not.toEqual(flyFrom(3, 1));
 		expect(Object.keys(flyFrom(0, 0))).toEqual(['--fr', '--i']);

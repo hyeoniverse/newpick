@@ -70,6 +70,12 @@ const placeFlights = (panel: HTMLElement) => {
 	});
 };
 
+/**
+ * 첫 줄 맨 앞 칸: 날기 전 기다리는 동안(눈에 안 보이는 투명도) 제 크기로 그려 LCP가 이 사진으로 일찍 잡히게 한다 (#342, home.css np-intro-burst-first).
+ * 다른 사진은 작게(scale 0.15) 그려져 LCP 크기도 작게 잡혀, 화면 밖 칸이 띠를 따라 제 크기로 흘러 들어오는 13초쯤 LCP가 다시 잡혔다
+ */
+export const LCP_FLY = 'first';
+
 /** 사진이 날기 시작하기 조금 전 (home.css --np-intro-fly-start 1.2초) */
 const FLY_REMEASURE_MS = 1100;
 
@@ -146,7 +152,7 @@ function TitleSection({ className, firstArticles: serverFirst, secondArticles: s
 						key={`${article.id}-${index}`}
 						href={ROUTES.article(article.id)}
 						className="image-link"
-						data-fly={index < FLY_SLIDES ? '' : undefined}
+						data-fly={index === 0 ? LCP_FLY : index < FLY_SLIDES ? '' : undefined}
 						style={index < FLY_SLIDES ? flyFrom(index, 0) : undefined}
 					>
 						<Image
