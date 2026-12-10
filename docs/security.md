@@ -93,6 +93,7 @@ flowchart LR
 | 항목 | 설계 | 근거 |
 | --- | --- | --- |
 | 누구로 세나 | 로그인한 요청은 `user:<id>`, 그 밖은 `ip:<CF-Connecting-IP>`(없으면 `req.ip`, 로컬). `X-Forwarded-For`는 꾸밀 수 있어 쓰지 않음 | `common/client-throttler.guard.ts` · 테스트 |
+| 웹 `/api` 프록시를 거친 요청 | 브라우저 요청은 Vercel 서버가 대신 보내 `CF-Connecting-IP`가 Vercel의 IP입니다. 웹 middleware가 접속자 IP(Vercel이 넣는 `x-real-ip`)와 `PROXY_SECRET`을 머리글로 붙이고, api는 비밀 값이 맞을 때만 그 IP로 셉니다. 접속자가 같은 이름의 머리글을 보내면 middleware가 지우고, api 주소로 바로 보내며 꾸며도 비밀 값이 없어 통하지 않습니다 | `apps/web/src/middleware.ts` · `common/client-throttler.guard.ts` · 테스트 |
 | 가드 순서 | 로그인 확인 → 요청 제한. 사용자 id로 세려면 `req.user`가 먼저 있어야 함 | `app.module.ts` |
 | 한도 | 기본 1분 120회, 이메일 인증 코드 보내기 1분 5회 · 확인 1분 10회 (코드 자체도 5번 틀리면 다시 받아야 함) | `common/throttle.ts` |
 

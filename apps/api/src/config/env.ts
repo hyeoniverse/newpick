@@ -47,6 +47,13 @@ export const env = {
 	get revalidateSecret() {
 		return read('REVALIDATE_SECRET');
 	},
+	/**
+	 * 웹의 /api 프록시가 붙여 보내는 비밀 값 (웹 PROXY_SECRET과 같은 값). 맞으면 프록시가 알려 준 접속자 IP로 요청 수를 센다.
+	 * 없거나 다르면 CF-Connecting-IP로 (common/client-throttler.guard.ts)
+	 */
+	get proxySecret() {
+		return read('PROXY_SECRET');
+	},
 	/** COOKIE_DOMAIN: 프론트와 api가 서브도메인으로 나뉠 때만 (예: .example.com) */
 	get cookieDomain() {
 		return read('COOKIE_DOMAIN');
