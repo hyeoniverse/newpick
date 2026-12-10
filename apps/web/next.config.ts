@@ -68,6 +68,15 @@ const nextConfig: NextConfig = {
 					{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
 				],
 			},
+			{
+				/*
+				 * Pretendard 조각(public/fonts/pretendard, 92개)을 1년 동안 다시 묻지 않게 (#342).
+				 * public 파일은 기본이 max-age=0이라, 페이지를 새로 열 때마다 화면에 쓰인 조각 14~17개가 바뀌었는지 다시 물었다.
+				 * 파일 이름에 해시가 없으므로 글꼴을 바꿀 때는 폴더 이름을 바꾼다 (예: pretendard-1.3.10, styles/pretendard.css의 주소도)
+				 */
+				source: '/fonts/:path*',
+				headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+			},
 		];
 	},
 	// API 프록시 설정
