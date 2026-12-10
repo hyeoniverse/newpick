@@ -922,6 +922,10 @@
 		animation: np-intro-burst var(--np-intro-fly) cubic-bezier(0.2, 0.7, 0.2, 1)
 			calc(var(--np-intro-fly-start) + var(--i) * 0.04s) both;
 	}
+	/* 첫 줄 맨 앞 칸만 기다리는 동안 제 크기 (LCP, TitleSection LCP_FLY) */
+	.np-marquee .row:first-child [data-fly='first'] {
+		animation-name: np-intro-burst-first;
+	}
 	/* 화면 밖 칸과 사본은 사진이 다 모일 때 함께 나타난다 */
 	.np-marquee .image-link:not(.row:first-child [data-fly]) {
 		animation: np-intro-rise 0.4s ease-out calc(var(--np-intro-landed) - 0.2s) both;
@@ -989,6 +993,30 @@
 
 @keyframes np-intro-burst {
 	0% {
+		opacity: 0.004;
+		transform: translate(var(--bx, 0), var(--by, 0)) scale(0.15) rotate(var(--fr));
+	}
+	20% {
+		opacity: 1;
+	}
+	100% {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+/*
+ * np-intro-burst와 같되, 날기 전 기다리는 동안(0%)은 제 크기 (#342).
+ * LCP는 요소를 처음 그린 크기로 잰다. 다른 사진처럼 scale(0.15)로 시작하면 처음 잡힌 크기가 작아,
+ * 화면 밖 칸이 띠를 따라 제 크기로 흘러 들어오는 13초쯤 더 큰 요소로 LCP가 다시 잡혔다 (Lighthouse LCP 16초).
+ * 기다리는 동안은 투명도 0.004라 눈에 보이지 않고, 날기 시작하는 순간 작아져 다른 사진과 똑같이 난다
+ */
+@keyframes np-intro-burst-first {
+	0% {
+		opacity: 0.004;
+		transform: translate(var(--bx, 0), var(--by, 0)) rotate(var(--fr));
+	}
+	0.1% {
 		opacity: 0.004;
 		transform: translate(var(--bx, 0), var(--by, 0)) scale(0.15) rotate(var(--fr));
 	}
