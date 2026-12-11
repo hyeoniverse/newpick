@@ -17,7 +17,7 @@ import { filterByCategories } from '@/utils/queryNewsletters';
 import { PERIOD_OPTIONS, isSearching, readFilters, toPageHref } from '@/utils/newsletterSearch';
 import { kstDate } from '@/utils/formatter';
 import InputSelect from '@/components/common/InputSelect';
-import SearchFilters from '@/app/articles/(main)/_components/SearchFilters';
+import SearchFilters, { PopularKeyword } from '@/app/articles/(main)/_components/SearchFilters';
 
 /** 분야 페이지 배너 요약 (page.tsx가 서버에서 계산) */
 export interface CategoryStats {
@@ -30,9 +30,11 @@ interface Props {
 	stats?: CategoryStats;
 	/** 분야 페이지: 오늘 이 분야 뉴스레터가 없을 때 배너에 대신 띄울 가장 최근 것 */
 	latest?: IArticleSummary;
+	/** 서버가 받아 둔 '자주 나온 태그' (없으면 SearchFilters가 브라우저에서 받는다) */
+	keywords?: PopularKeyword[];
 }
 
-export default function HotSection({ trends: initiallData = [], stats, latest }: Props) {
+export default function HotSection({ trends: initiallData = [], stats, latest, keywords }: Props) {
 	const router = useRouter();
 	const searchParams = useSearchParams();
 	const filters = readFilters(searchParams);
@@ -102,7 +104,7 @@ export default function HotSection({ trends: initiallData = [], stats, latest }:
 				/>
 			</div>
 
-			<SearchFilters />
+			<SearchFilters initialKeywords={keywords} />
 
 			{!filtering && (
 				<>

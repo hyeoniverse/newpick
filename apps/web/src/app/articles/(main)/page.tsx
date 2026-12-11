@@ -4,7 +4,7 @@ import { ArticleDetail as IArticleDetail, ArticleSummary as IArticleSummary } fr
 import { parseArticles } from '@/utils/parseArticles';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import { fetchArticleByCategory, fetchSearchNewsletters, fetchTrendList } from '@/api/article';
+import { fetchArticleByCategory, fetchPopularKeywords, fetchSearchNewsletters, fetchTrendList } from '@/api/article';
 import { CATEGORIES } from '@/constants/categories';
 import { pageMetadata } from '@/constants/site';
 
@@ -90,6 +90,14 @@ async function CategoryContent({ filters }: { filters: NewsletterFilters }) {
 	let stats: CategoryStats | undefined;
 	// 오늘(가장 최근 발행일)에 이 분야 뉴스레터가 없을 때 배너에 대신 띄울 이 분야의 가장 최근 것
 	let latest: IArticleSummary | undefined;
+	/*
+	 * 목록 위 '자주 나온 태그' 줄도 서버에서 받는다 (#342). 하이드레이션 뒤 브라우저가 받으면 줄이 늦게 생겨 목록 전체가 46px 밀렸다.
+	 * 못 받으면 없이 그려 예전처럼 브라우저가 받는다 (배너는 그대로)
+	 */
+	const keywordsRequest = fetchPopularKeywords(categoryId || undefined).catch((error) => {
+		console.error(error);
+		return undefined;
+	});
 	try {
 		const [trends, category] = await Promise.all([
 			fetchTrendList(),
@@ -103,10 +111,11 @@ async function CategoryContent({ filters }: { filters: NewsletterFilters }) {
 	} catch (error) {
 		console.error(error);
 	}
+	const keywords = await keywordsRequest;
 
 	return (
 		<div className="np-category-page">
-			<HotSection trends={parsedTrends} stats={stats} latest={latest} />
+			<HotSection trends={parsedTrends} stats={stats} latest={latest} keywords={keywords} />
 			{/* 목록은 배너(TODAY)에 띄운 글도 빼지 않고 다 보여 준다 (건수와 보이는 수가 같게) */}
 			<Suspense key={filtersKey(filters)} fallback={<ListSection pending />}>
 				<ListData filters={filters} />

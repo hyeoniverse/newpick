@@ -21,7 +21,14 @@ const DateRangePicker = dynamic(() => loadPicker().then((m) => m.DateRangePicker
  * 뉴스레터 목록 위 필터 줄 (#20): 기간 · 자주 나온 태그(여러 개 고르기).
  * 검색어는 헤더 검색칸, 고른 태그 · 조건 · 정렬은 목록 머리(ListSection), 관심사는 위 칩. 모두 주소에 남는다
  */
-export default function SearchFilters() {
+export type PopularKeyword = Awaited<ReturnType<typeof fetchPopularKeywords>>[number];
+
+interface Props {
+	/** 서버가 받아 둔 이 관심사의 자주 나온 태그 (page.tsx). 있으면 브라우저가 다시 받지 않는다 (#342) */
+	initialKeywords?: PopularKeyword[];
+}
+
+export default function SearchFilters({ initialKeywords }: Props) {
 	const router = useRouter();
 	const searchParams = useSearchParams();
 	const filters = readFilters(searchParams);
@@ -37,6 +44,7 @@ export default function SearchFilters() {
 		queryKey: queryKeys.keywords.popular(filters.categoryId),
 		queryFn: () => fetchPopularKeywords(filters.categoryId || undefined),
 		staleTime: 1000 * 60 * 10,
+		initialData: initialKeywords,
 	});
 
 	const custom = filters.period === 'custom';

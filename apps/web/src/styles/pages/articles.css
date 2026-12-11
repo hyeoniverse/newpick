@@ -534,12 +534,18 @@
 }
 
 /* app/articles/(main)/_components/ListSection.tsx */
+/*
+ * 첫 HTML은 목록 자리(스피너)를 먼저 보내고 결과를 이어 보낸다 (page.tsx ListData의 Suspense).
+ * 자리가 낮으면 footer가 화면 안에 먼저 그려졌다가 카드가 들어오며 밀려, 데스크톱 CLS가 0.22였다 (#342).
+ * 결과 수와 상관없이 화면 높이만큼 잡아 footer가 처음부터 화면 밖에 있게 한다
+ */
 .np-articles-list-section-list-section {
 	width: 100%;
 	height: fit-content;
+	min-height: 100vh;
 	display: flex;
 	flex-direction: column;
-	justify-content: space-between;
+	justify-content: flex-start;
 	align-items: flex-start;
 	gap: 1rem;
 	margin-top: 2rem;
