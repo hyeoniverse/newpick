@@ -24,8 +24,26 @@ import { SearchSort, filtersKey, isSearching, readFilters, toApiQuery, toPageHre
 import TagFollowButton from './TagFollowButton';
 import InputSelect from '@/components/common/InputSelect';
 import { useToast } from '@/hooks/useToast';
+import type { ArticleDetail as IArticleDetail } from '@/types/article';
 
-export default function ListSection() {
+/** 서버가 먼저 받아 둔 첫 묶음 (page.tsx ListData): 여분 1개를 더한 ITEMS_PER_PAGE+1개 */
+export interface FirstPage {
+	items: IArticleDetail[];
+	total: number;
+}
+
+interface Props {
+	/** 있으면 첫 묶음을 다시 받지 않고 바로 그린다. 서버가 못 받았으면 없이 와서 예전처럼 브라우저가 받는다 */
+	initial?: FirstPage;
+	/** 서버가 첫 묶음을 받는 동안의 자리 (Suspense fallback): 머리 · 스피너만 그리고 요청하지 않는다 */
+	pending?: boolean;
+}
+
+/**
+ * 뉴스레터 목록 · 검색 결과. 첫 묶음은 서버가 받아 첫 HTML에 넣고(#342), 그 뒤 묶음은 화면 끝에 닿을 때 브라우저가 받는다.
+ * 예전에는 첫 묶음도 하이드레이션이 끝난 뒤 브라우저가 받아, 휴대폰에서 결과가 3.7초에야 보이고 footer가 밀렸다(CLS 0.05)
+ */
+export default function ListSection({ initial, pending = false }: Props) {
 	const searchParams = useSearchParams();
 	const router = useRouter();
 	const { showToast } = useToast();
@@ -34,10 +52,13 @@ export default function ListSection() {
 	const key = filtersKey(filters);
 	const categoryName = mapIdToTitle([filters.categoryId])[0];
 
-	const [articles, setArticles] = useState<IArticleSummary[]>([]);
-	const [total, setTotal] = useState<number | null>(null);
-	const [isLoading, setIsLoading] = useState(false); // 데이터 로딩 상태
-	const [hasMore, setHasMore] = useState(true); // 더 불러올 데이터가 있는지 여부
+	const [articles, setArticles] = useState<IArticleSummary[]>(() =>
+		initial ? parseArticles(initial.items).slice(0, ITEMS_PER_PAGE) : [],
+	);
+	const [total, setTotal] = useState<number | null>(initial?.total ?? null);
+	const [isLoading, setIsLoading] = useState(pending); // 데이터 로딩 상태
+	// 더 불러올 데이터가 있는지 여부 (여분 1개가 왔으면 있다)
+	const [hasMore, setHasMore] = useState(initial ? initial.items.length > ITEMS_PER_PAGE : true);
 	// 첫 묶음을 못 받았을 때의 오류: 빈 칸 대신 안내와 '다시 시도' (#340)
 	const [firstError, setFirstError] = useState<unknown>(null);
 	const observerRef = useRef<HTMLDivElement | null>(null);
@@ -46,7 +67,9 @@ export default function ListSection() {
 	const loadingRef = useRef(false);
 	// 필터가 바뀐 뒤 늦게 도착한 이전 필터의 응답은 버린다
 	const keyRef = useRef(key);
-	const offsetRef = useRef(0);
+	const offsetRef = useRef(initial ? ITEMS_PER_PAGE : 0);
+	// 서버가 첫 묶음을 받아 준 필터 (이 필터로 처음 그릴 때는 다시 받지 않는다)
+	const fromServer = useRef(initial ? key : null);
 
 	// API를 통해 다음 페이지 데이터를 불러오는 함수
 	const loadMoreArticles = useCallback(async () => {
@@ -84,8 +107,10 @@ export default function ListSection() {
 		}
 	}, [searchParams, showToast]);
 
-	// 필터가 바뀌면 처음부터 다시
+	// 필터가 바뀌면 처음부터 다시. 서버가 이 필터의 첫 묶음을 넣어 줬으면(처음 그릴 때) 다시 받지 않는다
 	useEffect(() => {
+		if (pending) return;
+		if (fromServer.current === key && keyRef.current === key) return;
 		keyRef.current = key;
 		offsetRef.current = 0;
 		loadingRef.current = false;
@@ -108,7 +133,7 @@ export default function ListSection() {
 		const observer = new IntersectionObserver(
 			(entries) => {
 				// 첫 번째 요소가 100% 노출되고, 로딩 중이 아니며 더 불러올 데이터가 있으면 로드
-				if (entries[0].isIntersecting && !isLoading && hasMore && articles.length > 0) {
+				if (entries[0].isIntersecting && !pending && !isLoading && hasMore && articles.length > 0) {
 					loadMoreArticles();
 				}
 			},
@@ -124,7 +149,7 @@ export default function ListSection() {
 				observer.unobserve(currentObserver);
 			}
 		};
-	}, [isLoading, hasMore, articles.length, loadMoreArticles]);
+	}, [pending, isLoading, hasMore, articles.length, loadMoreArticles]);
 
 	const go = (next: Partial<typeof filters>) => router.replace(toPageHref({ ...filters, ...next }), { scroll: false });
 	const setSort = (sort: SearchSort) => go({ sort });
