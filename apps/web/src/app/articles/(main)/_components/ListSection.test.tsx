@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ITEMS_PER_PAGE } from '@/constants/numbers';
 import ListSection from './ListSection';
@@ -71,5 +71,18 @@ describe('뉴스레터 목록 · 검색 결과', () => {
 		await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(3));
 		expect(search).toHaveBeenCalledTimes(1);
 		expect(search.mock.calls[0][0]).toContain('offset=0');
+	});
+
+	// #340: 첫 묶음부터 실패하면 알림만 뜨고 빈 칸이 남았다. 목록 자리에 안내를 두고, '다시 시도'를 눌렀을 때만 한 번 더
+	it('브라우저가 받은 첫 묶음이 실패하면 목록 자리에 안내하고, 다시 시도를 눌러야 한 번 더 받는다', async () => {
+		search.mockRejectedValue(Object.assign(new Error('e2e'), { status: 500 }));
+		render(<ListSection />);
+		await screen.findByRole('heading', { name: '일시적인 오류가 발생했습니다' });
+		expect(search).toHaveBeenCalledTimes(1);
+
+		search.mockResolvedValue({ items: items(2), total: 2 });
+		fireEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+		await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2));
+		expect(search).toHaveBeenCalledTimes(2);
 	});
 });
