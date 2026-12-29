@@ -76,12 +76,20 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # PR: 이미지가 빌드되는지만 본다 (main에서는 api-image가 빌드해서 올린다)
+  # PR: 이미지가 빌드되는지만 본다 (main에서는 api-image-build가 빌드해서 올린다)
+  # 운영 서버(A1.Flex)는 arm64라 arm64 러너에서도 빌드해 본다 (#342)
   api-docker:
-    name: api docker image
+    name: api docker image (${{ matrix.arch }})
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.api == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - name: Build image
@@ -119,37 +127,91 @@ jobs:
             echo "api=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # api 이미지: 서버(1GB)에서 빌드하지 않고 여기서 만들어 GHCR에 올린다. 서버가 amd64라 amd64만
-  api-image:
+  # api 이미지: 서버에서 빌드하지 않고 여기서 만들어 GHCR에 올린다.
+  # 서버를 E2.1.Micro(amd64)에서 A1.Flex(arm64)로 옮기므로 둘 다 만든다 (#342). 같은 태그 하나로 묶어, 서버는 제 것을 받는다.
+  # 에뮬레이션(QEMU)은 느려서, 아키텍처마다 제 러너에서 빌드하고(api-image-build) 다 되면 태그로 묶는다(api-image)
+  api-image-build:
     needs: [check, e2e, api-changes]
     if: needs.api-changes.outputs.api == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: 아키텍처 이름
+        id: arch
+        run: echo "name=${PLATFORM#linux/}" >> "$GITHUB_OUTPUT"
+        env:
+          PLATFORM: ${{ matrix.platform }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # 태그 없이 내용 해시(digest)로만 올린다. 태그는 두 아키텍처가 다 올라간 뒤 api-image가 붙인다
       - uses: docker/build-push-action@v6
+        id: build
         with:
           # 빌드 컨텍스트는 저장소 루트 (npm workspaces)
           context: .
           file: apps/api/Dockerfile
-          platforms: linux/amd64
-          push: true
+          platforms: ${{ matrix.platform }}
           # /health의 version. 배포가 끝나면 바깥에서 이 값으로 새 버전이 떴는지 본다
           build-args: APP_VERSION=${{ needs.api-changes.outputs.tag }}
-          tags: |
-            ghcr.io/hyeoniverse/newpick-api:${{ needs.api-changes.outputs.tag }}
-            ghcr.io/hyeoniverse/newpick-api:main
+          outputs: type=image,name=ghcr.io/hyeoniverse/newpick-api,push-by-digest=true,name-canonical=true,push=true
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # 캐시는 아키텍처마다 따로 (같은 이름이면 서로 덮어쓴다)
+          cache-from: type=gha,scope=api-${{ steps.arch.outputs.name }}
+          cache-to: type=gha,mode=max,scope=api-${{ steps.arch.outputs.name }}
+      - name: digest 남기기
+        run: mkdir -p /tmp/digests && touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-digest-${{ steps.arch.outputs.name }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  # 두 아키텍처 이미지를 태그 하나(sha-1a2b3c4, main)로 묶는다
+  api-image:
+    needs: [api-changes, api-image-build]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: api-digest-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 태그 붙이기
+        working-directory: /tmp/digests
+        env:
+          IMAGE: ghcr.io/hyeoniverse/newpick-api
+          TAG: ${{ needs.api-changes.outputs.tag }}
+        run: |
+          sources=()
+          for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
+          docker buildx imagetools create -t "$IMAGE:$TAG" -t "$IMAGE:main" "${sources[@]}"
+          # 두 아키텍처가 다 들어 있는지
+          docker buildx imagetools inspect "$IMAGE:$TAG" | tee /tmp/inspect.txt
+          grep -q 'linux/amd64' /tmp/inspect.txt && grep -q 'linux/arm64' /tmp/inspect.txt
 
   # 서버에 배포 (DEPLOY_HOST가 없으면 건너뛴다). 실패하면 서버가 이전 버전으로 되돌린다
   api-deploy:
