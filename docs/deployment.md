@@ -34,6 +34,7 @@ flowchart LR
 - [6. 설정 파일](#6-설정-파일)
 - [7. 첫 실행](#7-첫-실행)
 - [자동 배포](#자동-배포)
+- [A1.Flex로 옮기기](#a1flex로-옮기기)
 - [운영](#운영)
 - [문제 해결](#문제-해결)
 
@@ -82,7 +83,7 @@ Google Cloud Console → **Google 인증 플랫폼 → 클라이언트**(또는 
 | 항목 | 고를 것 |
 |---|---|
 | Image | **Canonical Ubuntu 24.04**. 기본값이 20.04(지원 종료, Docker 미지원)일 수 있으니 **Change image**로 바꿉니다 |
-| Shape | `VM.Standard.E2.1.Micro`(AMD, 1GB, 2대까지 무료) 또는 `VM.Standard.A1.Flex`(ARM). "Always Free Eligible" 표시를 확인합니다 |
+| Shape | **`VM.Standard.A1.Flex`**(ARM, 2 OCPU · 12GB까지 무료) 권장. `VM.Standard.E2.1.Micro`(AMD, 1GB)는 DB 두 개와 api를 함께 돌리면 스왑을 계속 써서 api가 느립니다([A1.Flex로 옮기기](#a1flex로-옮기기)). "Always Free Eligible" 표시를 확인합니다 |
 | Networking | public subnet, **Automatically assign public IPv4 address** |
 | SSH keys | Generate a key pair → **Download private key** (다시 받을 수 없음) |
 
@@ -303,7 +304,8 @@ sequenceDiagram
 ```
 
 - apps/api가 바뀌지 않은 머지(웹만 바꾼 PR 등)는 api를 다시 띄우지 않습니다. 비교 대상은 직전 push가 아니라 **서버에 떠 있는 버전**이라, 실패한 배포가 다음 push에서 빠지지 않습니다.
-- PR에서는 이미지가 빌드되는지만 봅니다(`api-docker`). 올리거나 배포하지 않습니다.
+- PR에서는 이미지가 amd64 · arm64 둘 다 빌드되는지만 봅니다(`api-docker`). 올리거나 배포하지 않습니다.
+- main에서는 `api-image-build`가 아키텍처마다 제 러너(`ubuntu-latest` · `ubuntu-24.04-arm`)에서 빌드하고, `api-image`가 둘을 태그 하나로 묶습니다. 서버는 같은 태그에서 제 아키텍처의 이미지를 받습니다.
 - 손으로 배포·되돌리기: Actions → **api 배포** → Run workflow → 태그 입력. 예전 태그를 넣으면 되돌리기입니다. 이 워크플로는 GHCR에 이미 있는 태그만 배포합니다.
 - api 변경 없이 지금 main을 새로 빌드해 배포하려면: Actions → **CI** → Run workflow (branch `main`). 시험·e2e를 거친 뒤 이미지를 만들어 배포합니다. 서버에서 직접 빌드한 이미지가 떠 있어 GHCR에 그 태그가 없을 때도 이렇게 바꿉니다.
 
@@ -335,6 +337,172 @@ sequenceDiagram
 4. 키가 묶였는지 확인: `ssh -i ~/.ssh/newpick-actions ubuntu@<IP> nope` → "태그 모양이 아니다"로 끝나면 됩니다.
 
 `ops/deploy.sh`·`ops/backup.sh`를 바꾼 PR을 머지했다면 서버에서 `cd ~/newpick && git pull`로 받습니다(스크립트는 이미지가 아니라 서버의 저장소에서 돕니다).
+
+## A1.Flex로 옮기기
+
+E2.1.Micro(메모리 954MB)는 MySQL · MongoDB · api · tunnel을 함께 돌리면 메모리가 모자라 스왑을 계속 씁니다. 2026-12 운영에서 잰 값은 IO 대기 약 50%, 메모리 압박 약 25%였고, mysqld는 메모리에 16MB만 남고 209MB가 스왑에 있었습니다. api 응답이 느린 근본 원인이라 Always Free의 ARM 서버(A1.Flex)로 옮깁니다(#342).
+
+- api 이미지는 CI가 amd64 · arm64를 함께 만들어 같은 태그로 올립니다. 서버는 제 아키텍처의 것을 받으므로 따로 할 일이 없습니다.
+- 사이트가 멈추는 시간은 6번(옛 서버를 멈추고 새 서버를 띄우기)뿐이고 몇 분입니다. 크롤링(08:00) · 요약(08:30)과 겹치지 않게 07:30~09:30 KST는 피합니다.
+- 옛 서버는 지우지 않고 멈춰 둡니다. 새 서버에 문제가 있으면 [되돌리기](#되돌리기)로 돌아갑니다.
+
+```mermaid
+flowchart LR
+  z[arm64 이미지 만들기] --> a[1. A1 서버 만들기]
+  a --> b[2~4. 준비 · 설정 복사 · DB만 띄우기]
+  b --> c[5. 옛 서버 멈추고 백업]
+  c --> d[6. 새 서버에 복원 · api · tunnel]
+  d --> e[7. 확인]
+  e --> f[8. 배포 · 백업 설정]
+  f --> g[일주일 뒤 옛 서버 지우기]
+```
+
+### 시작하기 전에: arm64 이미지 만들기
+
+지금 운영 중인 태그가 arm64 빌드를 넣기 전에 만든 것이면 amd64 이미지뿐이라, 새 서버에서 `no matching manifest for linux/arm64`로 받지 못합니다. 워크플로만 바꾼 머지는 api 이미지를 새로 만들지 않으므로 손으로 한 번 만듭니다.
+
+1. Actions → **CI** → Run workflow(branch `main`). 두 아키텍처 이미지를 만들고 옛 서버에 배포합니다.
+2. 옛 서버에서 운영 중인 태그에 `linux/arm64`가 있는지 봅니다.
+
+   ```bash
+   docker buildx imagetools inspect "ghcr.io/hyeoniverse/newpick-api:$(grep '^API_TAG=' ~/deploy/.env | cut -d= -f2)" | grep Platform
+   ```
+
+**5번부터 8번이 끝날 때까지 PR을 머지하지 않습니다.** `DEPLOY_HOST`가 아직 옛 서버라, api가 바뀐 머지는 멈춰 둔 옛 api를 다시 띄웁니다. 그러면 크롤링 · 요약 · 메일 발송이 두 서버에서 돌 수 있습니다.
+
+### 1. A1 서버 만들기
+
+[3. Oracle VM 만들기](#3-oracle-vm-만들기)와 같고, Shape만 다릅니다.
+
+| 항목 | 고를 것 |
+|---|---|
+| Shape | **Ampere → `VM.Standard.A1.Flex`**, OCPU **2** · 메모리 **12GB** ([Always Free 한도](https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm) 전부. 2026-06에 4 OCPU · 24GB에서 절반으로 줄었으니, 예전 글을 보고 더 크게 만들지 않습니다) |
+| Image | **Canonical Ubuntu 24.04** (aarch64로 자동 선택됩니다) |
+
+- "Out of capacity for shape VM.Standard.A1.Flex"가 나오면 그 지역에 남은 ARM 서버가 없는 것입니다. Placement에서 다른 Availability domain을 고르거나 시간을 두고 다시 시도합니다.
+- Always Free 서버는 7일 동안 CPU · 네트워크 · 메모리 사용률이 낮으면 회수될 수 있습니다. 계정을 **Pay As You Go**로 올리면 회수되지 않는다고 알려져 있지만 Oracle 문서에는 적혀 있지 않습니다. 올려도 Always Free 한도 안에서는 무료이고, 한도를 넘긴 만큼은 요금이 나옵니다.
+
+내 컴퓨터의 `~/.ssh/config`에 새 서버를 `newpick-a1`로 더합니다. 옛 서버(`newpick`)는 다 옮길 때까지 그대로 둡니다.
+
+```bash
+cat >> ~/.ssh/config <<'EOF'
+
+Host newpick-a1
+  HostName <새 공인 IP>
+  User ubuntu
+  IdentityFile ~/.ssh/oracle-newpick-a1.key
+  IdentitiesOnly yes
+EOF
+```
+
+### 2. 서버 준비
+
+`ssh newpick-a1`에서 [4. 서버 준비](#4-서버-준비)를 그대로 합니다(swap · Docker · 코드 · GHCR 로그인). 다른 점은 둘입니다.
+
+- swap은 2GB면 충분합니다(`fallocate -l 2G`).
+- 코드를 받는 deploy key는 새로 만들어 GitHub에 하나 더 등록합니다(옛 서버 키는 옛 서버를 지울 때 함께 지웁니다).
+
+### 3. 설정 복사
+
+`.env`(compose 변수)와 `api.env`(api 환경 변수)를 옛 서버에서 새 서버로 옮깁니다. 내 컴퓨터에서 실행하면 두 서버 사이를 바로 지나가고, 화면이나 파일로 남지 않습니다.
+
+```bash
+ssh newpick 'tar -C ~/deploy -cz .env api.env' | ssh newpick-a1 'mkdir -p ~/deploy && tar -C ~/deploy -xz && chmod 600 ~/deploy/.env ~/deploy/api.env'
+```
+
+새 서버에서 compose 파일을 놓고, 메모리가 넉넉하니 DB 캐시를 키웁니다.
+
+```bash
+cp ~/newpick/ops/compose.yml ~/deploy/compose.yml
+printf 'MYSQL_BUFFER_POOL=2G\nMONGO_CACHE_GB=1\n' >> ~/deploy/.env
+```
+
+값을 적지 않으면 1GB 서버에 맞춘 값(64M · 0.25)이 쓰입니다([`ops/compose.yml`](../ops/compose.yml)).
+
+### 4. 새 서버에서 DB만 띄우기
+
+```bash
+cd ~/deploy && docker compose up -d mysql mongo
+docker compose ps   # 둘 다 healthy가 될 때까지 (1분 안팎)
+```
+
+api와 tunnel은 아직 띄우지 않습니다. 같은 터널 토큰으로 tunnel을 띄우면 Cloudflare가 요청을 두 서버에 나눠 보내, 빈 DB를 보는 요청이 생깁니다.
+
+### 5. 옛 서버 멈추고 백업
+
+여기서부터 사이트의 api가 멈춥니다. 옛 서버(`ssh newpick`)에서:
+
+```bash
+cd ~/deploy && docker compose stop tunnel api      # 바깥 요청과 쓰기를 멈춘다
+BACKUP_LABEL=move-a1 ~/newpick/ops/backup.sh       # MySQL → ~/backups/newpick-…-move-a1.sql.gz
+docker compose exec -T mongo mongodump --archive --gzip --db newpick > ~/backups/mongo-move-a1.archive.gz
+```
+
+MongoDB는 30일이면 지워지는 크롤링 원문이라 옮기지 않아도 사이트에는 문제가 없습니다. 옮겨 두면 다음 크롤링이 이미 받은 기사를 다시 받지 않습니다.
+
+두 파일을 내 컴퓨터를 거쳐 새 서버로 옮깁니다(내 컴퓨터에서).
+
+```bash
+mkdir -p ~/newpick-backups
+scp 'newpick:backups/*move-a1*' ~/newpick-backups/
+scp ~/newpick-backups/*move-a1* newpick-a1:
+```
+
+### 6. 새 서버에 복원하고 api · tunnel 띄우기
+
+새 서버(`ssh newpick-a1`)에서:
+
+```bash
+cd ~/deploy
+gunzip -c ~/newpick-*-move-a1.sql.gz \
+  | docker compose exec -T mysql sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" newpick'
+docker compose exec -T mongo mongorestore --archive --gzip --drop < ~/mongo-move-a1.archive.gz
+
+# 옛 서버와 같은 태그로 api를 띄운다. API_TAG는 3번에서 옮긴 .env에 이미 있다
+~/newpick/ops/deploy.sh "$(grep '^API_TAG=' .env | cut -d= -f2)"
+docker compose up -d tunnel
+```
+
+`deploy.sh`는 배포 직전 백업 · migration · `/health` 확인까지 합니다. Cloudflare Tunnels 화면에서 연결된 서버가 새 IP 하나로 바뀌면 사이트가 다시 열립니다.
+
+### 7. 확인
+
+내 컴퓨터에서:
+
+```bash
+curl https://newpick-api.hyeoniverse.com/health      # {"status":"ok","version":"sha-…"} 옛 서버와 같은 태그
+curl -s https://newpick.hyeoniverse.com/api/category | head -c 200
+```
+
+두 서버의 행 수가 같은지도 봅니다(옛 서버는 mysql만 떠 있습니다).
+
+```bash
+for h in newpick newpick-a1; do
+  echo "== $h"
+  ssh "$h" "cd ~/deploy && docker compose exec -T mysql sh -c 'exec mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" -N newpick -e \"SELECT (SELECT COUNT(*) FROM newsletters), (SELECT COUNT(*) FROM users)\" 2>/dev/null'"
+done
+```
+
+브라우저에서 로그인 · 스크랩 · 목록을 한 번씩 써 봅니다. 로그인 상태(refresh token)도 DB에 있어 그대로 이어집니다.
+
+### 8. 배포 · 백업 설정
+
+- [자동 배포 설정](#자동-배포-설정-한-번)의 2번(배포 전용 키를 `authorized_keys`에 묶기)을 새 서버에 합니다. 키는 그대로 써도 됩니다.
+- 저장소 Secrets의 `DEPLOY_HOST`를 새 IP로, `DEPLOY_KNOWN_HOSTS`를 `ssh-keyscan -t ed25519 <새 IP>` 결과로 바꿉니다.
+- [백업](#백업)의 crontab을 새 서버에 넣습니다.
+- Actions → **CI** → Run workflow(branch `main`)로 한 번 배포해 자동 배포가 새 서버로 가는지 봅니다.
+
+### 되돌리기
+
+새 서버에 문제가 있으면 새 서버에서 `docker compose stop tunnel api`, 옛 서버에서 `docker compose start api tunnel`을 실행합니다. 8번까지 했다면 Secrets의 `DEPLOY_HOST` · `DEPLOY_KNOWN_HOSTS`도 옛 서버 값으로 되돌립니다. 옛 서버의 DB는 5번에서 멈춘 그대로라, 그 뒤 새 서버에 쓰인 것(새 뉴스레터 · 스크랩 · 가입)은 옛 서버에 없습니다.
+
+### 일주일 뒤
+
+문제가 없으면 옛 서버를 지웁니다.
+
+- Oracle 콘솔 → Instances → 옛 서버 → **Terminate**(부트 볼륨도 함께)
+- GitHub Deploy keys에서 옛 서버 키, 내 `~/.ssh/config`에서 `newpick`을 지우고 `newpick-a1`을 `newpick`으로 바꿉니다(`ssh-keygen -R <옛 IP>`).
+- 이 문서 맨 위 그림 · "왜 이렇게 했나"의 1GB 이야기를 A1 기준으로 고칩니다.
 
 ## 운영
 
